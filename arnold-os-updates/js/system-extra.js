@@ -87,15 +87,29 @@ async function getJson(url) {
   if (!r.ok) throw new Error('GitHub answered ' + r.status);
   return r.json();
 }
+/* One request lists the whole repository (GitHub allows only 60 per hour per network), so it is shared and cached. */
+let treeAt = 0, treeData = null;
+async function repoTree(force) {
+  if (!force && treeData && Date.now() - treeAt < 5 * 60000) return treeData;
+  const r = await fetch(`https://api.github.com/repos/${REPO}/git/trees/HEAD?recursive=1`, { headers: { Accept: 'application/vnd.github+json' } });
+  if (r.status === 403 || r.status === 429) {
+    const reset = +r.headers.get('X-RateLimit-Reset');
+    throw new Error('GitHub allows only 60 requests an hour per network and this one is used up. Try again' + (reset ? ' at ' + new Date(reset * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ' in a while') + '.');
+  }
+  if (r.status === 404) throw new Error('The apps repository was not found.');
+  if (!r.ok) throw new Error('GitHub answered ' + r.status);
+  treeData = await r.json(); treeAt = Date.now();
+  if (treeData.truncated) throw new Error('The repository is too large to list.');
+  return treeData;
+}
 OS.github = {
-  /* One API call lists the repository. Titles, descriptions and icons come from raw files, which are not rate limited. */
+  /* Titles, descriptions and icons come from raw files, which are not rate limited. */
   async list(force) {
     const cached = readCache();
     if (!force && cached && Date.now() - cached.at < 10 * 60000) return { items: cached.items, error: null };
     try {
-      const root = await getJson(API);
-      if (!Array.isArray(root)) throw new Error('Unexpected reply from GitHub');
-      const dirs = root.filter(x => x.type === 'dir' && safeName(x.name));
+      const root = (await repoTree(force)).tree.filter(x => x.type === 'tree' && !x.path.includes('/')).map(x => ({ name: x.path, type: 'dir', sha: x.sha }));
+      const dirs = root.filter(x => safeName(x.name));
       const items = (await Promise.all(dirs.map(async d => {
         const base = RAW + encodeURIComponent(d.name) + '/';
         const grab = async (file, json) => { try { const r = await fetch(base + file); return r.ok ? (json ? await r.json() : (await r.text()).trim()) : null; } catch (e) { return null; } };
@@ -117,16 +131,9 @@ OS.github = {
       return { items: cached ? cached.items : [], error: navigator.onLine === false || e instanceof TypeError ? 'Could not reach GitHub.' : e.message };
     }
   },
-  async files(dir, rel = '', depth = 0) {
-    if (depth > 5) return [];
-    const items = await getJson(API + [dir, ...(rel ? rel.split('/') : [])].map(encodeURIComponent).join('/'));
-    let out = [];
-    for (const it of items) {
-      const path = (rel ? rel + '/' : '') + it.name;
-      if (it.type === 'dir') out = out.concat(await this.files(dir, path, depth + 1));
-      else if (it.type === 'file' && it.download_url) out.push({ path, url: it.download_url, size: it.size });
-    }
-    return out;
+  async files(dir) {
+    const prefix = dir + '/';
+    return (await repoTree(false)).tree.filter(x => x.type === 'blob' && x.path.startsWith(prefix)).map(x => ({ path: x.path.slice(prefix.length), url: RAW + x.path.split('/').map(encodeURIComponent).join('/'), size: x.size || 0 }));
   },
   async install(entry) {
     if (!safeName(entry.name)) throw new Error('Unsupported app folder name');
@@ -169,7 +176,7 @@ async function checkUpdates(silent) {
   if (!OS.host.updates) { U.status = 'unsupported'; OS.emit('settings', 'update'); return; }
   U.status = 'checking'; U.error = ''; OS.emit('settings', 'update');
   try {
-    const d = await OS.host.call('/api/update/check');
+    const d = await OS.host.call('/api/update/check' + (silent ? '' : '?force=1'));
     U.changes = d.changes; U.at = Date.now(); U.status = d.changes.length ? 'available' : 'current';
     const sig = d.changes.map(c => c.path).sort().join('|');
     if (d.changes.length && state.updateSeen !== sig) {

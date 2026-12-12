@@ -155,6 +155,7 @@ def wifi_watchdog():
 REPO = "SAMSOFToffical/arnold-os-apps"
 UPDATE_DIR = "arnold-os-updates"
 GITHUB_API = os.environ.get("ARNOLD_GITHUB_API", "https://api.github.com")   # overridable for tests
+RAW_BASE = os.environ.get("ARNOLD_RAW_BASE", "https://raw.githubusercontent.com")
 RAW_HOSTS = {"raw.githubusercontent.com"} | ({os.environ["ARNOLD_RAW_HOST"]} if os.environ.get("ARNOLD_RAW_HOST") else set())
 SCRIPTS = ("update.py", "update.sh")
 STATE_FILE = os.path.join(ROOT, ".update-state.json")
@@ -185,27 +186,39 @@ def safe_rel(rel):
     return rel if full.startswith(os.path.realpath(ROOT) + os.sep) else None
 
 
-def remote_listing(path=UPDATE_DIR, depth=0):
-    """Every file under the updates folder: [{rel, sha, url, size}]."""
-    if depth > 6:
-        return []
+_LISTING = {"at": 0, "files": None}
+
+
+def rate_limit_message(e):
+    reset = e.headers.get("X-RateLimit-Reset") if getattr(e, "headers", None) else None
+    when = time.strftime("%H:%M", time.localtime(int(reset))) if reset and reset.isdigit() else "in a while"
+    return "GitHub allows only 60 requests an hour per network and this one is used up. Try again at %s." % when
+
+
+def remote_listing(force=False):
+    """Every file under the updates folder: [{rel, sha, url, size}]. One API request (the whole repository tree), cached for 5 minutes."""
+    if not force and _LISTING["files"] is not None and time.time() - _LISTING["at"] < 300:
+        return _LISTING["files"]
     from urllib.parse import quote
     try:
-        items = json.loads(http_get("%s/repos/%s/contents/%s" % (GITHUB_API, REPO, quote(path))))
+        data = json.loads(http_get("%s/repos/%s/git/trees/HEAD?recursive=1" % (GITHUB_API, REPO)))
     except urllib.error.HTTPError as e:
-        if e.code == 404 and depth == 0:
-            return []          # no arnold-os-updates folder yet: nothing to install
+        if e.code in (403, 429):
+            raise ValueError(rate_limit_message(e))
+        if e.code == 404:
+            raise ValueError("The updates repository was not found.")
         raise
-    if isinstance(items, dict):
-        raise ValueError(items.get("message", "unexpected reply"))
+    if data.get("truncated"):
+        raise ValueError("The repository is too large to list in one request.")
+    prefix = UPDATE_DIR + "/"
     out = []
-    for it in items:
-        if it.get("type") == "dir":
-            out += remote_listing(it["path"], depth + 1)
-        elif it.get("type") == "file":
-            out.append({"rel": it["path"][len(UPDATE_DIR) + 1:], "sha": it["sha"], "url": it.get("download_url"), "size": it.get("size", 0)})
+    for it in data.get("tree", []):
+        if it.get("type") == "blob" and it["path"].startswith(prefix):
+            out.append({"rel": it["path"][len(prefix):], "sha": it["sha"], "size": it.get("size", 0),
+                        "url": "%s/%s/HEAD/%s" % (RAW_BASE, REPO, quote(it["path"]))})
     if len(out) > MAX_FILES:
         raise ValueError("too many files")
+    _LISTING.update(at=time.time(), files=out)
     return out
 
 
@@ -217,8 +230,8 @@ def load_state():
         return {}
 
 
-def check_updates():
-    files = [f for f in remote_listing() if f["rel"].lower() != "readme.md"]
+def check_updates(force=False):
+    files = [f for f in remote_listing(force) if f["rel"].lower() != "readme.md"]
     state, changes = load_state(), []
     for f in files:
         rel = f["rel"]
@@ -239,7 +252,19 @@ def check_updates():
     return files, changes
 
 
+def ensure_writable():
+    """The ISO installs the OS as root. Give the current user ownership once so updates can replace files."""
+    if os.name == "nt":
+        return
+    bad = [d for d, _, fs in os.walk(ROOT) for n in fs + [""] if not os.access(os.path.join(d, n) if n else d, os.W_OK)][:1]
+    if bad:
+        run(["sudo", "-n", "chown", "-R", "%d:%d" % (os.getuid(), os.getgid()), ROOT], 120)
+        if not os.access(ROOT, os.W_OK):
+            raise ValueError("The OS folder is not writable. Run once in the terminal: sudo chown -R $USER:$USER " + ROOT)
+
+
 def install_updates():
+    ensure_writable()
     files, changes = check_updates()
     want = {c["path"] for c in changes}
     stage = os.path.join(ROOT, ".update-tmp")
@@ -620,7 +645,7 @@ class Handler(SimpleHTTPRequestHandler):
         q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
         try:
             if path == "/api/update/check" and self.trusted():
-                files, changes = check_updates()
+                files, changes = check_updates(q.get("force") == "1")
                 return self.reply(200, {"changes": changes, "total": len(files)})
             if not self.local_only():
                 return self.reply(403, {"error": "unavailable"})
