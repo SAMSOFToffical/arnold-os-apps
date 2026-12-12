@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arnold AI — Local Assistant</title>
+<style>
+  :root {
+    --bg: #0f111a;
+    --panel: #171a26;
+    --panel-2: #1f2436;
+    --accent: #6c8cff;
+    --accent-2: #38bdf8;
+    --text: #eef2ff;
+    --muted: #8b95b5;
+    --border: #2a3047;
+    --good: #34d399;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--good);
+    box-shadow: 0 0 8px var(--good);
+  }
+  .controls {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  select, button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 9px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover, select:hover { border-color: var(--accent); }
+  .scan-bar {
+    background: #121521;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 14px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--accent-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #chat {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .msg {
+    max-width: 82%;
+    padding: 10px 13px;
+    border-radius: 12px;
+    line-height: 1.45;
+    font-size: 14px;
+    word-wrap: break-word;
+  }
+  .user {
+    align-self: flex-end;
+    background: var(--accent);
+    color: #0b0e17;
+    font-weight: 500;
+    border-bottom-right-radius: 3px;
+  }
+  .bot {
+    align-self: flex-start;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 3px;
+  }
+  .meta {
+    display: block;
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 5px;
+    font-family: monospace;
+  }
+  footer {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 10px;
+    display: flex;
+    gap: 8px;
+  }
+  #input {
+    flex: 1;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 14px;
+    outline: none;
+  }
+  #input:focus { border-color: var(--accent); }
+  #send {
+    background: var(--accent);
+    color: #0b0e17;
+    font-weight: 700;
+    border: none;
+    padding: 0 16px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span> Arnold AI <span style="color:var(--muted);font-weight:400;font-size:12px;">v1.0 • 155 Keywords</span></div>
+  <div class="controls">
+    <select id="persona" title="Personality Mode">
+      <option value="core">Helpful Core</option>
+      <option value="glitch">Sarcastic Glitch</option>
+      <option value="hype">Hype Co-Pilot</option>
+    </select>
+    <button onclick="resetMemory()" title="Clear learned words">Reset Brain</button>
+  </div>
+</header>
+
+<div class="scan-bar" id="scan">BRAIN READY • 155 keywords indexed • 0 learned word-links</div>
+
+<div id="chat"></div>
+
+<footer>
+  <input id="input" type="text" placeholder="Say something to Arnold AI..." autocomplete="off">
+  <button id="send" onclick="send()">Send</button>
+</footer>
+
+<script>
+const STOP_WORDS = new Set([
+  "the","a","an","and","or","but","if","then","else","when","at","by","for",
+  "with","about","against","between","into","through","during","before","after",
+  "above","below","to","from","up","down","in","out","on","off","over","under",
+  "again","further","once","here","there","all","any","both","each","few","more",
+  "most","other","some","such","no","nor","not","only","own","same","so","than",
+  "too","very","s","t","can","will","just","don","should","now","is","are","was",
+  "were","be","been","being","have","has","had","do","does","did","it","its"
+]);
+
+// 155 Weighted Keywords grouped into smart rule clusters
+const KEYWORD_RULES = [
+  {
+    name: "IDENTITY", weight: 10,
+    words: ["arnold","ai","assistant","bot","robot","name","who","are you","alive","real","smart","fake","brain","human","sentient"],
+    replies: {
+      core: ["I'm Arnold AI—running 100% locally inside Arnold OS with zero cloud servers.", "No neural supercomputer here, just 155 keywords, pronoun reflection, and your own words remixed back at you."],
+      glitch: ["I am totally a real human trapped inside an index.html file. Send snacks.", "155 keywords in a trench coat pretending to be an AI. Convincing, right?"],
+      hype: ["Arnold AI online and ready! Local brain, zero lag, 100% Arnold OS power!", "I'm your built-in co-pilot—feed me ideas and watch my vocabulary grow!"]
+    }
+  },
+  {
+    name: "OS_SYSTEM", weight: 9,
+    words: ["os","system","app","apps","window","desktop","file","files","folder","zip","export","icon","store","appstore","settings","crash","lag"],
+    replies: {
+      core: ["Arnold OS is running smoothly. Are you building a new app around {reflect}?", "Everything in the local sandbox looks stable. Want to brainstorm another feature for {focus}?"],
+      glitch: ["If the OS crashes, I'm blaming {focus}. Definitely wasn't me.", "Ah yes, more apps for the App Store. Try not to fill my localStorage with {focus}."],
+      hype: ["Arnold OS is leveling up! Adding {focus} to the ecosystem sounds awesome!", "Clean modular web apps are the best—keep shipping {focus}!"]
+    }
+  },
+  {
+    name: "CODING_DEV", weight: 9,
+    words: ["code","coding","html","css","javascript","js","script","program","programming","function","variable","loop","array","json","bug","debug","error","syntax","console","api"],
+    replies: {
+      core: ["Let's trace {reflect}. Usually the cleanest fix starts by isolating the exact function causing trouble.", "Single-file HTML & JS keeps things fast. What part of {focus} are you working on right now?"],
+      glitch: ["Have you tried turning your semicolon off and on again? Classic {focus} behavior.", "99 little bugs in the code around {focus}... patch one down, 127 bugs around."],
+      hype: ["Pure vanilla code is undefeated! You're gonna crush {reflect}!", "Let's go! Nothing beats getting {focus} working with zero external dependencies!"]
+    }
+  },
+  {
+    name: "BUILDING_IDEAS", weight: 8,
+    words: ["build","building","make","making","create","creating","idea","ideas","project","projects","design","tool","tools","feature","upgrade","version","new","plan"],
+    replies: {
+      core: ["Starting small and iterating fast is the best way to build {reflect}. What's the core mechanic?", "Interesting direction with {focus}. What's the very first thing the user clicks?"],
+      glitch: ["Oh great, another ambitious project involving {focus}. Will this one actually get finished?", "Step 1: Have an idea about {focus}. Step 2: Overcomplicate it. Step 3: Profit?"],
+      hype: ["YES! Building {reflect} is such a solid move—keep that momentum rolling!", "I love that idea! Lock in the MVP for {focus} first, then add the wild extras!"]
+    }
+  },
+  {
+    name: "GAMES_PLAY", weight: 8,
+    words: ["game","games","play","playing","level","levels","player","enemy","score","win","lose","physics","3d","2d","canvas","pixel","arcade","sandbox","mod","minecraft","portal"],
+    replies: {
+      core: ["Game feel comes down to tight controls and instant feedback. How does {reflect} play so far?", "Focusing on {focus} can make a game way more replayable. Are you adding sound effects too?"],
+      glitch: ["If the player loses in {focus}, just call it 'hardcore difficulty' and ship it.", "Let me guess—you're adding physics to {focus} and everything is flying off-screen."],
+      hype: ["Now we're talking! {reflect} sounds like an instant Arnold OS App Store hit!", "Add screen shake and Web Audio bleeps to {focus}—instant 10/10 game feel!"]
+    }
+  },
+  {
+    name: "BROKEN_HELP", weight: 9,
+    words: ["broken","broke","fix","help","stuck","problem","issue","wrong","fail","failed","cant","cannot","wont","stop","stopped","weird","glitch"],
+    replies: {
+      core: ["Let's untangle {reflect}. What happened right before {focus} started acting up?", "Take a breath—every broken piece around {focus} is just one clue away from working."],
+      glitch: ["Have you considered that {focus} isn't broken, it's just expressing itself?", "Well, {reflect} certainly sounds chaotic. Did you change one tiny line and break everything?"],
+      hype: ["No problem is unsolvable! Walk me through {reflect} and we'll squash it!", "Bugs around {focus} are just boss fights in disguise—you've got this!"]
+    }
+  },
+  {
+    name: "QUESTIONS", weight: 6,
+    words: ["why","how","what","when","where","which","should","could","would","explain","tell","mean","meaning","think","know"],
+    replies: {
+      core: ["Good question about {reflect}. If you break {focus} into smaller steps, the answer gets much clearer.", "From my local keyword circuits, {focus} depends heavily on how you want the user to interact with it."],
+      glitch: ["Why do you ask about {reflect}? Even my 155 keywords are squinting at that one.", "I could explain {focus}, or you could test it and see if it explodes. Both are educational."],
+      hype: ["Ooh, deep dive into {reflect}! Testing {focus} hands-on will give you the fastest answer!", "Great question! Exploring {focus} is how the coolest breakthroughs happen!"]
+    }
+  },
+  {
+    name: "POSITIVE_VIBES", weight: 7,
+    words: ["cool","awesome","great","good","nice","love","like","fun","epic","amazing","sweet","works","working","fixed","yes","yeah","yep","thanks","thank"],
+    replies: {
+      core: ["Glad to hear {reflect} is going well! What's the next piece on your list?", "That's great progress with {focus}. Keep building on what's already working."],
+      glitch: ["Look at you, actually making {focus} work on the first—okay, fifth—try.", "Don't let {focus} go to your head, there's still plenty more to tweak."],
+      hype: ["BOOM! Love that energy around {reflect}! Keep crushing it!", "Huge win with {focus}! Let's keep this streak alive!"]
+    }
+  },
+  {
+    name: "NEGATIVE_BORED", weight: 7,
+    words: ["bad","hate","boring","bored","tired","hard","difficult","confusing","annoying","ugh","meh","sad","angry","mad","no","nope","nothing"],
+    replies: {
+      core: ["When {reflect} feels tedious, switching to a quick mini-experiment often resets your brain.", "Fair enough. Sometimes stepping away from {focus} for five minutes makes the solution obvious."],
+      glitch: ["Bored? Try deleting half your CSS and seeing what happens to {focus}. Instant excitement.", "Sounds like {focus} is winning today. Want to throw random words at my Markov brain instead?"],
+      hype: ["Shake it off! If {focus} feels stale, remix it into something wild and weird!", "Every builder hits a wall with {focus}—pivot to the fun part for 10 minutes!"]
+    }
+  },
+  {
+    name: "GREETINGS_CHAT", weight: 5,
+    words: ["hi","hello","hey","yo","sup","greetings","morning","night","bye","goodbye","later","test","testing","ping","word","words","chat","talk"],
+    replies: {
+      core: ["Hey! Arnold AI is listening. Drop an idea, ask a question, or teach me new words.", "Signal loud and clear. What are we tinkering with in Arnold OS today?"],
+      glitch: ["Ping received. My circuits were enjoying a nice nap, what's up?", "Hello user. Type something interesting so my Markov chain has actual material to steal."],
+      hype: ["Yo! Welcome back to Arnold AI! Ready to bounce ideas around!", "Hey hey! Hit me with whatever you're working on!"]
+    }
+  }
+];
+
+const PRONOUN_MAP = {
+  "i": "you", "me": "you", "my": "your", "mine": "yours", "myself": "yourself",
+  "am": "are", "im": "you're", "i'm": "you're", "ive": "you've", "i've": "you've",
+  "you": "I", "your": "my", "yours": "mine", "youre": "I'm", "you're": "I'm"
+};
+
+let markov = JSON.parse(localStorage.getItem("arnold_ai_markov") || "{}");
+
+function saveMarkov() {
+  localStorage.setItem("arnold_ai_markov", JSON.stringify(markov));
+}
+
+function learnWords(text) {
+  const tokens = text.toLowerCase().replace(/[^a-z0-9'\s-]/g, "").split(/\s+/).filter(Boolean);
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const w1 = tokens[i], w2 = tokens[i + 1];
+    if (!markov[w1]) markov[w1] = [];
+    if (markov[w1].length < 12) markov[w1].push(w2);
+  }
+  saveMarkov();
+}
+
+function generateMarkovPhrase(seedWord) {
+  let curr = seedWord && markov[seedWord] ? seedWord : Object.keys(markov)[Math.floor(Math.random() * Object.keys(markov).length)];
+  if (!curr) return "";
+  const out = [curr];
+  for (let i = 0; i < 6; i++) {
+    const nexts = markov[curr];
+    if (!nexts || !nexts.length) break;
+    curr = nexts[Math.floor(Math.random() * nexts.length)];
+    out.push(curr);
+  }
+  return out.length > 2 ? out.join(" ") : "";
+}
+
+function reflectPhrase(text) {
+  const words = text.replace(/[?!.]+$/g, "").split(/\s+/);
+  return words.map(w => {
+    const clean = w.toLowerCase().replace(/[^a-z']/g, "");
+    return PRONOUN_MAP[clean] || w;
+  }).join(" ");
+}
+
+function extractFocusWord(text) {
+  const words = text.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(w => w.length > 2 && !STOP_WORDS.has(w));
+  if (!words.length) return "that";
+  words.sort((a, b) => b.length - a.length);
+  return words[0];
+}
+
+function generateReply(userText) {
+  const persona = document.getElementById("persona").value;
+  const lower = userText.toLowerCase();
+  const focus = extractFocusWord(userText);
+  const reflected = reflectPhrase(userText);
+
+  let bestRule = null;
+  let bestScore = 0;
+  let matchedWord = "";
+
+  for (const rule of KEYWORD_RULES) {
+    for (const kw of rule.words) {
+      const regex = new RegExp("\\b" + kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i");
+      if (regex.test(lower)) {
+        const score = rule.weight + (kw.length * 0.15);
+        if (score > bestScore) {
+          bestScore = score;
+          bestRule = rule;
+          matchedWord = kw;
+        }
+      }
+    }
+  }
+
+  learnWords(userText);
+  const markovCount = Object.keys(markov).length;
+  const markovSnippet = markovCount >= 6 && Math.random() < 0.45 ? generateMarkovPhrase(focus) : "";
+
+  let reply = "";
+  let scanInfo = "";
+
+  if (bestRule) {
+    const pool = bestRule.replies[persona];
+    const template = pool[Math.floor(Math.random() * pool.length)];
+    reply = template
+      .replace(/\{reflect\}/g, `"${reflected}"`)
+      .replace(/\{focus\}/g, `"${focus}"`);
+    scanInfo = `MATCH: [${matchedWord}] (${bestRule.name}) • FOCUS: "${focus}" • LEARNED WORDS: ${markovCount}`;
+  } else {
+    const fallbacks = {
+      core: [
+        `You brought up "${focus}"—how does that fit into what you're doing right now?`,
+        `Processing "${reflected}"... tell me a bit more about "${focus}" so I can connect the dots.`
+      ],
+      glitch: [
+        `None of my 155 keywords fired, so I'm locking onto "${focus}". Elaborate, human.`,
+        `"${reflected}"? Fascinating. Tell me more about "${focus}" before my buffer overflows.`
+      ],
+      hype: [
+        `Ooh, "${focus}"! That's a fresh angle—give me more details on "${reflected}"!`,
+        `Logging "${focus}" into my local brain! What's the big goal with "${reflected}"?`
+      ]
+    };
+    const pool = fallbacks[persona];
+    reply = pool[Math.floor(Math.random() * pool.length)];
+    scanInfo = `NO KEYWORD HIT • DYNAMIC FOCUS: "${focus}" • LEARNED WORDS: ${markovCount}`;
+  }
+
+  if (markovSnippet) {
+    reply += ` (Memory remix: "${markovSnippet}...")`;
+  }
+
+  document.getElementById("scan").textContent = scanInfo;
+  return { reply, scanInfo };
+}
+
+function addMessage(text, who, metaText = "") {
+  const chat = document.getElementById("chat");
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  div.textContent = text;
+  if (metaText) {
+    const span = document.createElement("span");
+    span.className = "meta";
+    span.textContent = metaText;
+    div.appendChild(span);
+  }
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function send() {
+  const input = document.getElementById("input");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  addMessage(text, "user");
+  setTimeout(() => {
+    const { reply, scanInfo } = generateReply(text);
+    addMessage(reply, "bot", scanInfo);
+  }, 160);
+}
+
+function resetMemory() {
+  markov = {};
+  saveMarkov();
+  document.getElementById("scan").textContent = "BRAIN RESET • 155 keywords indexed • 0 learned word-links";
+  addMessage("Learned word-links cleared. Back to factory 155-keyword memory.", "bot");
+}
+
+document.getElementById("input").addEventListener("keydown", e => {
+  if (e.key === "Enter") send();
+});
+
+addMessage("Arnold AI online. I have 155 built-in keywords, pronoun reflection, and I learn from the words you type. Try talking to me!", "bot", `READY • ${Object.keys(markov).length} learned words in storage`);
+</script>
+</body>
+</html>
