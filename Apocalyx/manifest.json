@@ -1,0 +1,7 @@
+{
+  "name": "Apocalyx - open-world zombie survival",
+  "description": "Imported HTML app (apocalyx (3).html) for Arnold OS.",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "os": "Arnold OS"
+}
