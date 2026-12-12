@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="frame-src 'self' about: https://www.bing.com https://bing.com https://*.wikipedia.org">
+<script>if (top !== self) { document.open(); document.write(""); document.close(); } /* never run inside another page (the locked browser) */</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=overlays-content">
+<meta name="theme-color" content="#000000">
+<title>Arnold OS</title>
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="css/system.css">
+</head>
+<body>
+<div id="device">
+  <div id="boot" aria-hidden="true"><i style="background:#4285f4"></i><i style="background:#ea4335;animation-delay:.15s"></i><i style="background:#fbbc05;animation-delay:.3s"></i><i style="background:#34a853;animation-delay:.45s"></i></div>
+  <canvas id="wallpaper"></canvas>
+  <main id="home"></main>
+  <section id="drawer" class="panel"></section>
+  <div id="windows"></div>
+  <section id="recents"></section>
+  <nav id="navbar"></nav>
+  <header id="statusbar"></header>
+  <section id="shade" class="panel"></section>
+  <section id="lock"></section>
+  <div id="overlays"></div>
+  <div id="headsup"></div>
+  <div id="toasts"></div>
+  <div id="screenoff"></div>
+  <div id="dim"></div>
+</div>
+<script src="js/kernel.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/system-apps.js"></script>
+<script src="js/more-apps.js"></script>
+<script src="js/system-extra.js"></script>
+</body>
+</html>

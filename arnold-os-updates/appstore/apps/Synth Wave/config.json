@@ -1,0 +1,8 @@
+{
+  "version": "1.0.3",
+  "category": "Music & Audio",
+  "entry": "app.js",
+  "permissions": [
+    "storage"
+  ]
+}

@@ -1,0 +1,1 @@
+Stack falling blocks and clear lines. Use the buttons or the keyboard.

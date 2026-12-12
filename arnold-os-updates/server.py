@@ -1,0 +1,692 @@
+#!/usr/bin/env python3
+"""Optional local server for Arnold OS. Needs only Python 3.7+.
+
+    python server.py               serve on http://localhost:8000 and open the browser
+    python server.py --port 9000   use another port
+    python server.py --no-browser  don't open a browser window
+    python server.py --lan         also allow other devices on your network
+"""
+import argparse
+import base64
+import functools
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+# Hardware controls, terminal and app launching. Only enabled with --system (the Arnold OS live USB does this).
+SYSTEM = False
+
+
+def run(cmd, timeout=30, cwd=None):
+    import subprocess
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        return r.returncode == 0, (r.stdout or r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+
+
+def wifi_list():
+    ok, out = run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "auto"])
+    if not ok:
+        return None
+    seen, nets = set(), []
+    for line in out.splitlines():
+        parts = line.replace("\\:", "\x00").split(":")
+        if len(parts) < 4 or not parts[1] or parts[1] in seen:
+            continue
+        seen.add(parts[1])
+        nets.append({"ssid": parts[1].replace("\x00", ":"), "signal": int(parts[2] or 0),
+                     "secure": bool(parts[3].strip()), "active": parts[0] == "*"})
+    return sorted(nets, key=lambda n: -n["signal"])
+
+
+
+# ---------------------------------------------------------------- GitHub OTA updates
+REPO = "SAMSOFToffical/arnold-os-apps"
+UPDATE_DIR = "arnold-os-updates"
+GITHUB_API = os.environ.get("ARNOLD_GITHUB_API", "https://api.github.com")   # overridable for tests
+RAW_HOSTS = {"raw.githubusercontent.com"} | ({os.environ["ARNOLD_RAW_HOST"]} if os.environ.get("ARNOLD_RAW_HOST") else set())
+SCRIPTS = ("update.py", "update.sh")
+STATE_FILE = os.path.join(ROOT, ".update-state.json")
+MAX_FILES, MAX_BYTES = 400, 25 * 1024 * 1024
+
+
+def http_get(url, accept="application/vnd.github+json", limit=MAX_BYTES):
+    req = urllib.request.Request(url, headers={"User-Agent": "ArnoldOS-Updater", "Accept": accept})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("file too large")
+    return data
+
+
+def git_sha(data):
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def safe_rel(rel):
+    """A path inside the OS folder, or None."""
+    if not rel or "\\" in rel or "\0" in rel or rel.startswith("/") or re.match(r"^[A-Za-z]:", rel):
+        return None
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts) or parts[0] in (".git", ".update-backup", ".update-tmp"):
+        return None
+    full = os.path.realpath(os.path.join(ROOT, *parts))
+    return rel if full.startswith(os.path.realpath(ROOT) + os.sep) else None
+
+
+def remote_listing(path=UPDATE_DIR, depth=0):
+    """Every file under the updates folder: [{rel, sha, url, size}]."""
+    if depth > 6:
+        return []
+    from urllib.parse import quote
+    try:
+        items = json.loads(http_get("%s/repos/%s/contents/%s" % (GITHUB_API, REPO, quote(path))))
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and depth == 0:
+            return []          # no arnold-os-updates folder yet: nothing to install
+        raise
+    if isinstance(items, dict):
+        raise ValueError(items.get("message", "unexpected reply"))
+    out = []
+    for it in items:
+        if it.get("type") == "dir":
+            out += remote_listing(it["path"], depth + 1)
+        elif it.get("type") == "file":
+            out.append({"rel": it["path"][len(UPDATE_DIR) + 1:], "sha": it["sha"], "url": it.get("download_url"), "size": it.get("size", 0)})
+    if len(out) > MAX_FILES:
+        raise ValueError("too many files")
+    return out
+
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def check_updates():
+    files = [f for f in remote_listing() if f["rel"].lower() != "readme.md"]
+    state, changes = load_state(), []
+    for f in files:
+        rel = f["rel"]
+        if safe_rel(rel) is None:
+            continue
+        if rel in SCRIPTS:
+            if state.get(rel) != f["sha"]:
+                changes.append({"path": rel, "status": "script", "size": f["size"]})
+            continue
+        full = os.path.join(ROOT, *rel.split("/"))
+        if not os.path.isfile(full):
+            changes.append({"path": rel, "status": "new", "size": f["size"]})
+            continue
+        with open(full, "rb") as fh:
+            local = git_sha(fh.read())
+        if local != f["sha"] and state.get(rel) != f["sha"]:
+            changes.append({"path": rel, "status": "changed", "size": f["size"]})
+    return files, changes
+
+
+def install_updates():
+    files, changes = check_updates()
+    want = {c["path"] for c in changes}
+    stage = os.path.join(ROOT, ".update-tmp")
+    shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(stage)
+    try:
+        got = {}
+        for f in files:
+            if f["rel"] not in want:
+                continue
+            u = f["url"] or ""
+            host = re.match(r"^https?://([^/:]+)", u)
+            if not host or host.group(1) not in RAW_HOSTS:
+                raise ValueError("refusing to download " + f["rel"])
+            data = http_get(u)
+            if git_sha(data) != f["sha"]:
+                raise ValueError("checksum mismatch for " + f["rel"])
+            dest = os.path.join(stage, *f["rel"].split("/"))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as fh:
+                fh.write(data)
+            got[f["rel"]] = f["sha"]
+        # everything downloaded and verified: now replace files, keeping a backup of each
+        backup = os.path.join(ROOT, ".update-backup", time.strftime("%Y%m%d-%H%M%S"))
+        applied = []
+        for rel in got:
+            if rel in SCRIPTS:
+                continue
+            target = os.path.join(ROOT, *rel.split("/"))
+            if os.path.isfile(target):
+                os.makedirs(os.path.dirname(os.path.join(backup, *rel.split("/"))), exist_ok=True)
+                shutil.copy2(target, os.path.join(backup, *rel.split("/")))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            os.replace(os.path.join(stage, *rel.split("/")), target)
+            applied.append(rel)
+        state = load_state()
+        state.update(got)
+        script_out = ""
+        for name in SCRIPTS:
+            if name in got:
+                path = os.path.join(stage, name)
+                cmd = [sys.executable, path] if name.endswith(".py") else (["sh", path] if os.name != "nt" else None)
+                if cmd:
+                    ok, out = run(cmd, 300, ROOT)
+                    script_out += "%s: %s\n%s\n" % (name, "ok" if ok else "FAILED", out[-1500:])
+        with open(STATE_FILE, "w") as fh:
+            json.dump(state, fh)
+        return {"ok": True, "updated": applied, "script": script_out.strip()}
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def restart_soon(server):
+    def go():
+        time.sleep(0.8)
+        server.server_close()
+        argv = [sys.executable] + sys.argv
+        if "--no-browser" not in argv:
+            argv.append("--no-browser")
+        import subprocess
+        subprocess.Popen(argv, cwd=ROOT, close_fds=True, start_new_session=os.name != "nt")
+        os._exit(0)
+    threading.Thread(target=go, daemon=True).start()
+
+
+# ---------------------------------------------------------------- real terminal (Linux pty)
+TERMS = {}
+TERM_LOCK = threading.Lock()
+
+
+class Term:
+    def __init__(self):
+        import codecs
+        import fcntl
+        import pty
+        import struct
+        import termios
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            env = dict(os.environ, TERM="dumb", PAGER="cat", GIT_PAGER="cat", SYSTEMD_PAGER="", LANG=os.environ.get("LANG", "C.UTF-8"),
+                       PS1=r"\u@\h:\w\$ ")
+            home = os.path.expanduser("~")
+            os.chdir(home if os.path.isdir(home) else "/")
+            os.execvpe("bash", ["bash", "--noediting", "--norc", "-i"], env)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 110, 0, 0))
+        self.buf, self.base, self.alive = "", 0, True
+        self.cond = threading.Condition()
+        self.dec = codecs.getincrementaldecoder("utf-8")("replace")
+        self.last = time.time()
+        threading.Thread(target=self.pump, daemon=True).start()
+
+    def pump(self):
+        while True:
+            try:
+                data = os.read(self.fd, 4096)
+            except OSError:
+                data = b""
+            with self.cond:
+                if not data:
+                    self.alive = False
+                else:
+                    self.buf += self.dec.decode(data)
+                    if len(self.buf) > 300000:
+                        cut = len(self.buf) - 200000
+                        self.buf, self.base = self.buf[cut:], self.base + cut
+                self.cond.notify_all()
+            if not data:
+                try:
+                    os.waitpid(self.pid, 0)
+                except OSError:
+                    pass
+                return
+
+    def read(self, pos, wait):
+        with self.cond:
+            if self.base + len(self.buf) <= pos and self.alive:
+                self.cond.wait(wait)
+            pos = max(pos, self.base)
+            text = self.buf[pos - self.base:]
+            return {"data": text, "pos": pos + len(text), "alive": self.alive}
+
+    def write(self, text):
+        self.last = time.time()
+        os.write(self.fd, text.encode())
+
+    def close(self):
+        import signal
+        try:
+            os.kill(self.pid, signal.SIGHUP)
+            os.close(self.fd)
+        except OSError:
+            pass
+
+
+def reap_terms():
+    for k, t in list(TERMS.items()):
+        if not t.alive and time.time() - t.last > 60 or time.time() - t.last > 6 * 3600:
+            t.close()
+            TERMS.pop(k, None)
+
+
+# ---------------------------------------------------------------- real system settings
+X_ENV = dict(os.environ, DISPLAY=os.environ.get("DISPLAY", ":0"))
+
+
+def xrun(cmd, timeout=10):
+    import subprocess
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=X_ENV)
+        return r.returncode == 0, (r.stdout or r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+
+
+def read_file(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def sys_info():
+    info = {}
+    ok, out = run(["nmcli", "radio", "wifi"])
+    if ok:
+        info["wifi"] = out.strip() == "enabled"
+        ok2, ssid = run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"])
+        info["ssid"] = next((l.split(":", 1)[1] for l in ssid.splitlines() if l.startswith("yes:")), "") if ok2 else ""
+    ok, out = run(["rfkill", "-J", "list"])
+    if ok:
+        try:
+            devs = [d for blk in json.loads(out).values() for d in blk]
+            bt = [d for d in devs if d.get("type") == "bluetooth"]
+            if bt:
+                info["bluetooth"] = not any(d.get("soft") == "blocked" or d.get("hard") == "blocked" for d in bt)
+            info["airplane"] = bool(devs) and all(d.get("soft") == "blocked" for d in devs)
+        except ValueError:
+            pass
+    ok, out = run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+    m = re.search(r"([\d.]+)", out) if ok else None
+    if m:
+        info["volume"] = round(float(m.group(1)) * 100)
+        info["muted"] = "MUTED" in out
+    else:
+        ok, out = run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+        m = re.search(r"(\d+)%", out) if ok else None
+        if m:
+            info["volume"] = int(m.group(1))
+    ok, out = run(["brightnessctl", "-m"])
+    if ok and out.count(",") >= 3:
+        info["brightness"] = int(out.split(",")[3].rstrip("%") or 0)
+    bats = [d for d in os.listdir("/sys/class/power_supply") if d.startswith("BAT")] if os.path.isdir("/sys/class/power_supply") else []
+    if bats:
+        p = "/sys/class/power_supply/" + bats[0]
+        info["battery"] = {"level": int(read_file(p + "/capacity", "0") or 0), "status": read_file(p + "/status")}
+    ok, out = run(["timedatectl", "show", "-p", "Timezone", "--value"])
+    if ok and out:
+        info["timezone"] = out
+    ok, out = xrun(["setxkbmap", "-query"])
+    m = re.search(r"layout:\s*(\S+)", out) if ok else None
+    if m:
+        info["keyboard"] = m.group(1)
+    ok, out = xrun(["xrandr"])
+    if ok:
+        scr = {"modes": [], "output": None, "current": None}
+        for line in out.splitlines():
+            if " connected" in line and scr["output"] is None:
+                scr["output"] = line.split()[0]
+            elif scr["output"] and re.match(r"^\s+\d+x\d+", line):
+                mode = line.split()[0]
+                if mode not in scr["modes"]:
+                    scr["modes"].append(mode)
+                if "*" in line:
+                    scr["current"] = mode
+        if scr["output"]:
+            info["screen"] = scr
+    ok, out = xrun(["xset", "q"])
+    m = re.search(r"timeout:\s*(\d+)", out) if ok else None
+    if m:
+        info["screen_timeout"] = int(m.group(1))
+    try:
+        u = os.uname()
+        mem = {k: int(v.split()[0]) for k, v in (l.split(":", 1) for l in read_file("/proc/meminfo").splitlines() if ":" in l)}
+        osr = dict(l.split("=", 1) for l in read_file("/etc/os-release").splitlines() if "=" in l)
+        du = shutil.disk_usage(os.path.expanduser("~"))
+        info["about"] = {"os": osr.get("PRETTY_NAME", "").strip('"'), "kernel": u.release, "machine": u.machine, "host": u.nodename,
+                         "cpu": next((l.split(":", 1)[1].strip() for l in read_file("/proc/cpuinfo").splitlines() if l.startswith("model name")), ""),
+                         "ram_total": mem.get("MemTotal", 0) * 1024, "ram_free": mem.get("MemAvailable", 0) * 1024,
+                         "disk_total": du.total, "disk_free": du.free, "uptime": float(read_file("/proc/uptime", "0").split()[0])}
+        ok, ip = run(["hostname", "-I"])
+        info["ip"] = ip.split() if ok else []
+    except (OSError, ValueError):
+        pass
+    return info
+
+
+def sys_set(key, value):
+    """Apply one real setting. Returns (ok, message)."""
+    if key == "wifi":
+        return run(["sudo", "-n", "nmcli", "radio", "wifi", "on" if value else "off"])
+    if key == "airplane":
+        a = run(["sudo", "-n", "nmcli", "radio", "all", "off" if value else "on"])
+        b = run(["sudo", "-n", "rfkill", "block" if value else "unblock", "all"])
+        return a[0] or b[0], a[1] or b[1]
+    if key == "bluetooth":
+        ok, msg = run(["sudo", "-n", "rfkill", "unblock" if value else "block", "bluetooth"])
+        if ok and value:
+            run(["bluetoothctl", "power", "on"], 8)
+        return ok, msg
+    if key == "volume":
+        v = max(0, min(100, int(value)))
+        ok, msg = run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "%.2f" % (v / 100)])
+        return ok or run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "%d%%" % v])[0], msg
+    if key == "brightness":
+        return run(["sudo", "-n", "brightnessctl", "set", "%d%%" % max(5, min(100, int(value)))])
+    if key == "timezone":
+        ok, zones = run(["timedatectl", "list-timezones"])
+        if not ok or value not in zones.splitlines():
+            return False, "unknown time zone"
+        return run(["sudo", "-n", "timedatectl", "set-timezone", value])
+    if key == "keyboard":
+        if not re.match(r"^[a-z]{2,10}$", str(value)):
+            return False, "bad layout"
+        return xrun(["setxkbmap", str(value)])
+    if key == "resolution":
+        info = sys_info().get("screen")
+        if not info or value not in info["modes"]:
+            return False, "unsupported resolution"
+        return xrun(["xrandr", "--output", info["output"], "--mode", value])
+    if key == "screen_timeout":
+        s = max(0, min(7200, int(value)))
+        xrun(["xset", "s", str(s), str(s)])
+        return xrun(["xset", "dpms", str(s), str(s), str(s)] if s else ["xset", "-dpms", "s", "off"])
+    return False, "unknown setting"
+
+
+def timezones():
+    ok, out = run(["timedatectl", "list-timezones"])
+    return out.splitlines() if ok else []
+
+
+# ---------------------------------------------------------------- installed GUI apps (.desktop files)
+APP_DIRS = ["/usr/share/applications", "/usr/local/share/applications", os.path.expanduser("~/.local/share/applications")]
+ICON_DIRS = ["/usr/share/icons", "/usr/share/pixmaps", os.path.expanduser("~/.local/share/icons")]
+
+
+def desktop_apps():
+    apps = {}
+    for d in APP_DIRS:
+        if not os.path.isdir(d):
+            continue
+        for name in sorted(os.listdir(d)):
+            if not name.endswith(".desktop"):
+                continue
+            entry, sec = {}, None
+            for line in read_file(os.path.join(d, name)).splitlines():
+                if line.startswith("["):
+                    sec = line.strip()
+                elif sec == "[Desktop Entry]" and "=" in line:
+                    k, v = line.split("=", 1)
+                    entry.setdefault(k.strip(), v.strip())
+            if entry.get("Type") != "Application" or entry.get("NoDisplay") == "true" or entry.get("Hidden") == "true" or not entry.get("Exec"):
+                continue
+            apps[name] = {"file": name, "name": entry.get("Name", name[:-8]), "icon": entry.get("Icon", ""), "terminal": entry.get("Terminal") == "true"}
+    return sorted(apps.values(), key=lambda a: a["name"].lower())
+
+
+def find_icon(name):
+    if not re.match(r"^[\w.+\-]{1,100}$", name):
+        return None
+    best, best_size = None, -1
+    for d in ICON_DIRS:
+        for root, _, files in os.walk(d):
+            for ext in (".png", ".svg", ".xpm"):
+                if name + ext in files:
+                    m = re.search(r"/(\d+)x\d+/", root + "/")
+                    size = int(m.group(1)) if m else (512 if "scalable" in root else 48)
+                    if ext == ".xpm":
+                        size = -1
+                    if size > best_size and size <= 256 or best is None:
+                        best, best_size = os.path.join(root, name + ext), size
+    return best
+
+
+def launch_desktop(file):
+    import subprocess
+    if file not in {a["file"] for a in desktop_apps()} or "/" in file:
+        return False, "not an installed app"
+    if shutil.which("gtk-launch"):
+        cmd = ["gtk-launch", file[:-8]]
+    else:
+        path = next((os.path.join(d, file) for d in APP_DIRS if os.path.isfile(os.path.join(d, file))), None)
+        exec_line = next((l.split("=", 1)[1] for l in read_file(path).splitlines() if l.startswith("Exec=")), "")
+        import shlex
+        cmd = [t for t in shlex.split(re.sub(r"%[a-zA-Z%]", "", exec_line)) if t]
+    try:
+        subprocess.Popen(cmd, env=X_ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return True, ""
+    except (OSError, ValueError) as e:
+        return False, str(e)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    server_ref = None
+
+    def reply(self, code, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def trusted(self):
+        # Loopback client, a local Host header and (when present) a local Origin, so other sites cannot call the API.
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        origin = self.headers.get("Origin")
+        return (self.client_address[0] in ("127.0.0.1", "::1") and host in ("localhost", "127.0.0.1", "::1")
+                and (origin is None or re.sub(r"^\w+://", "", origin).rsplit(":", 1)[0].strip("[]") in ("localhost", "127.0.0.1", "::1")))
+
+    def local_only(self):
+        return SYSTEM and self.trusted()
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 1 << 20:
+            raise ValueError("too big")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if path == "/api/status":
+            return self.reply(200, {"system": self.local_only(), "updates": self.trusted(), "term": self.local_only() and os.name == "posix"})
+        if not path.startswith("/api/"):
+            return super().do_GET()
+        q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+        try:
+            if path == "/api/update/check" and self.trusted():
+                files, changes = check_updates()
+                return self.reply(200, {"changes": changes, "total": len(files)})
+            if not self.local_only():
+                return self.reply(403, {"error": "unavailable"})
+            if path == "/api/wifi":
+                nets = wifi_list()
+                return self.reply(200 if nets is not None else 500, {"networks": nets or [], "error": None if nets is not None else "Wi-Fi is not available"})
+            if path == "/api/sys/info":
+                return self.reply(200, sys_info())
+            if path == "/api/sys/timezones":
+                return self.reply(200, {"zones": timezones()})
+            if path == "/api/desktop-apps":
+                return self.reply(200, {"apps": desktop_apps()})
+            if path == "/api/icon":
+                from urllib.parse import unquote
+                icon = find_icon(unquote(q.get("name", "")))
+                if not icon:
+                    return self.reply(404, {"error": "no icon"})
+                with open(icon, "rb") as f:
+                    data = f.read(2 << 20)
+                self.send_response(200)
+                self.send_header("Content-Type", {"png": "image/png", "svg": "image/svg+xml", "xpm": "image/x-xpixmap"}[icon.rsplit(".", 1)[1]])
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                return self.wfile.write(data)
+            if path == "/api/term/read":
+                t = TERMS.get(q.get("id", ""))
+                if not t:
+                    return self.reply(404, {"error": "no such terminal"})
+                return self.reply(200, t.read(int(q.get("pos", "0")), 20))
+        except Exception as e:  # network or parse failures are reported to the page
+            return self.reply(502, {"error": str(e)[:300]})
+        self.reply(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self.path.startswith("/api/") or not self.trusted() or self.headers.get("X-Arnold") != "1":
+            return self.reply(403, {"error": "unavailable"})
+        try:
+            data = self.body()
+        except ValueError:
+            return self.reply(400, {"error": "bad request"})
+        path = self.path
+        if path == "/api/update/install":
+            try:
+                result = install_updates()
+            except Exception as e:
+                return self.reply(502, {"ok": False, "error": str(e)[:300]})
+            self.reply(200, result)
+            restart_soon(self.server)
+            return
+        if not SYSTEM:
+            return self.reply(403, {"error": "unavailable"})
+        if path == "/api/power" and data.get("action") in ("poweroff", "reboot"):
+            self.reply(200, {"ok": True})
+            run(["sudo", "-n", "systemctl", data["action"]])
+            return
+        if path == "/api/wifi":
+            ssid, password = str(data.get("ssid", "")), str(data.get("password", ""))
+            if not ssid or len(ssid) > 64 or len(password) > 128 or ssid.startswith("-"):
+                return self.reply(400, {"error": "bad network"})
+            cmd = ["sudo", "-n", "nmcli", "dev", "wifi", "connect", ssid]
+            if password:
+                cmd += ["password", password]
+            ok, msg = run(cmd, 45)
+            return self.reply(200 if ok else 400, {"ok": ok, "error": None if ok else msg})
+        if path == "/api/sys/set":
+            try:
+                ok, msg = sys_set(str(data.get("key")), data.get("value"))
+            except (ValueError, TypeError) as e:
+                ok, msg = False, str(e)
+            return self.reply(200 if ok else 400, {"ok": ok, "error": None if ok else (msg or "failed")})
+        if path == "/api/launch":
+            ok, msg = launch_desktop(str(data.get("file", "")))
+            return self.reply(200 if ok else 400, {"ok": ok, "error": msg or None})
+        if path.startswith("/api/term/") and os.name == "posix":
+            with TERM_LOCK:
+                reap_terms()
+                if path == "/api/term/open":
+                    if len(TERMS) >= 4:
+                        return self.reply(429, {"error": "too many terminals open"})
+                    tid = base64.urlsafe_b64encode(os.urandom(9)).decode()
+                    TERMS[tid] = Term()
+                    return self.reply(200, {"id": tid})
+            t = TERMS.get(str(data.get("id", "")))
+            if not t:
+                return self.reply(404, {"error": "no such terminal"})
+            if path == "/api/term/write":
+                try:
+                    t.write(str(data.get("data", ""))[:8192])
+                except OSError:
+                    return self.reply(410, {"error": "terminal closed"})
+                return self.reply(200, {"ok": True})
+            if path == "/api/term/close":
+                t.close()
+                TERMS.pop(str(data.get("id")), None)
+                return self.reply(200, {"ok": True})
+        self.reply(404, {"error": "not found"})
+
+    # Windows can report wrong types from the registry, so set them here.
+    extensions_map = dict(SimpleHTTPRequestHandler.extensions_map, **{
+        ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+        ".html": "text/html", ".png": "image/png", ".webmanifest": "application/manifest+json", ".txt": "text/plain; charset=utf-8",
+    })
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    # On Windows address reuse would let two servers share one port.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Serve Arnold OS")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--lan", action="store_true")
+    parser.add_argument("--system", action="store_true", help="enable power and Wi-Fi controls (Arnold OS live USB)")
+    args = parser.parse_args()
+    global SYSTEM
+    SYSTEM = args.system and not args.lan
+
+    handler = functools.partial(Handler, directory=ROOT)
+    host = "0.0.0.0" if args.lan else "127.0.0.1"
+    server = None
+    for port in range(args.port, args.port + 20):
+        try:
+            server = Server((host, port), handler)
+            break
+        except OSError:
+            continue
+    if server is None:
+        sys.exit("No free port found. Try: python server.py --port 9000")
+
+    url = "http://localhost:%d/" % server.server_port
+    print("Arnold OS is running at " + url)
+    if server.server_port != args.port:
+        print("Port %d was busy. Saved data belongs to each address, so this one" % args.port)
+        print("will not show what you saved on the other port.")
+    if args.lan:
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(("10.255.255.255", 1))
+            print("Other devices: http://%s:%d/ (the live camera needs localhost or HTTPS)"
+                  % (probe.getsockname()[0], server.server_port))
+            probe.close()
+        except OSError:
+            pass
+    print("Press Ctrl+C or close this window to stop.")
+    if not args.no_browser:
+        threading.Timer(0.5, webbrowser.open, [url]).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
