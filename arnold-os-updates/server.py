@@ -241,8 +241,19 @@ MAX_FILES, MAX_BYTES = 400, 25 * 1024 * 1024
 
 def http_get(url, accept="application/vnd.github+json", limit=MAX_BYTES):
     req = urllib.request.Request(url, headers={"User-Agent": "ArnoldOS-Updater", "Accept": accept})
-    with urllib.request.urlopen(req, timeout=25) as r:
-        data = r.read(limit + 1)
+    last = None
+    for attempt in range(3):          # a Wi-Fi hiccup or a slow DNS lookup often clears within seconds
+        try:
+            with urllib.request.urlopen(req, timeout=25) as r:
+                data = r.read(limit + 1)
+            break
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, OSError) as e:
+            last = e
+            time.sleep(2)
+    else:
+        raise ValueError("No internet connection (%s). Check Wi-Fi in Settings, Network, then try again. If Wi-Fi is connected, DNS may be failing: run  nmcli dev show | grep DNS  in the Terminal." % str(getattr(last, "reason", last))[:80])
     if len(data) > limit:
         raise ValueError("file too large")
     return data

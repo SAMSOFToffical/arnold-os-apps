@@ -32,3 +32,6 @@ if blkid -L arnold-data >/dev/null 2>&1 || [ -f /run/live/medium/arnold-data.img
 else
   echo "Could not make a data partition (the stick needs at least 1 GB of unused space after the ISO). Log: /var/log/arnold-data.log"
 fi
+# DNS fallback: if the router gives no working DNS server, use public ones so GitHub can be reached
+printf '[global-dns-domain-*]\nservers=1.1.1.1,8.8.8.8\n' | sudo -n tee /etc/NetworkManager/conf.d/92-arnold-dns.conf >/dev/null
+sudo -n nmcli general reload conf 2>/dev/null
