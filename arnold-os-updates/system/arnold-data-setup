@@ -1,0 +1,66 @@
+#!/bin/bash
+# Arnold OS: keep your data on the USB stick.
+# Uses the free space after the ISO as an ext4 partition labelled "arnold-data" and mounts it over
+#   /home/user (settings, browser data, files)   /opt/android12-web-os (the OS, including updates)   /usr/local (programs such as ollama)
+# Usage: arnold-data-setup boot     (run by systemd on every start)
+#        arnold-data-setup create   (create the partition and copy the current data into it; no mounting)
+MODE=${1:-boot}
+LABEL=arnold-data
+MNT=/run/arnold-data
+LOG=/var/log/arnold-data.log
+exec >>"$LOG" 2>&1
+echo "== $(date) $MODE"
+mountpoint -q /run/live/medium || { echo "not running from a stick"; exit 0; }
+if grep -qw persistence /proc/cmdline; then echo "full persistence is active, nothing to do"; exit 0; fi
+USERNAME=$(getent passwd 1000 | cut -d: -f1); USERNAME=${USERNAME:-user}
+DIRS="/home/$USERNAME /opt/android12-web-os /usr/local"
+
+find_part() { blkid -L "$LABEL" 2>/dev/null; }
+
+create_part() {
+  SRC=$(findmnt -n -o SOURCE /run/live/medium)
+  DISK=/dev/$(lsblk -no pkname "$SRC" | head -n1)
+  [ -b "$DISK" ] || { echo "no disk for $SRC"; return 1; }
+  [ "$(lsblk -dno TYPE "$DISK")" = "disk" ] || return 1
+  TABLE=$(parted -s -m "$DISK" print 2>/dev/null | sed -n 2p | cut -d: -f6)
+  [ "$TABLE" = "gpt" ] && sgdisk -e "$DISK"
+  FREE=$(parted -s -m "$DISK" unit MB print free | awk -F: '$5=="free"{s=$2;sz=$4} END{print s":"sz}')
+  START=${FREE%%:*}; SIZE=${FREE##*:}; SIZE=${SIZE%MB}
+  if ! { [ -n "$START" ] && [ "${SIZE%.*}" -ge 1024 ] 2>/dev/null; }; then echo "not enough free space on the stick ($FREE)"; return 1; fi
+  BEFORE=$(lsblk -lno NAME "$DISK" | wc -l)
+  parted -s "$DISK" mkpart arnold-data ext4 "${START}MB" 100% || return 1
+  partx -a "$DISK" 2>/dev/null || partprobe "$DISK" 2>/dev/null
+  udevadm settle; sleep 2
+  [ "$(lsblk -lno NAME "$DISK" | wc -l)" -gt "$BEFORE" ] || { echo "new partition not found"; return 1; }
+  PART=$(lsblk -lnpo NAME "$DISK" | tail -n1)
+  mkfs.ext4 -F -L "$LABEL" "$PART" || return 1
+  udevadm settle
+  return 0
+}
+
+PART=$(find_part)
+if [ -z "$PART" ]; then
+  create_part || { echo "could not create the data partition"; exit 0; }
+  PART=$(find_part)
+  [ -n "$PART" ] || exit 0
+fi
+
+mkdir -p "$MNT"
+mountpoint -q "$MNT" || mount -o noatime,commit=5 "$PART" "$MNT" || { echo "mount failed"; exit 0; }
+
+for D in $DIRS; do
+  N=$(echo "$D" | tr / _)
+  S="$MNT/$N"
+  if [ ! -d "$S" ]; then
+    mkdir -p "$S"
+    [ -d "$D" ] && rsync -aHAX --exclude='Singleton*' --exclude='lockfile' "$D"/ "$S"/
+    echo "copied $D"
+  fi
+  if [ "$MODE" = boot ] && ! mountpoint -q "$D"; then
+    mkdir -p "$D"
+    mount --bind "$S" "$D" && echo "bound $D"
+  fi
+done
+[ "$MODE" = create ] && umount "$MNT" 2>/dev/null
+echo "done"
+exit 0

@@ -40,7 +40,7 @@ def run(cmd, timeout=30, cwd=None):
 
 
 def wifi_list():
-    ok, out = run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "auto"])
+    ok, out = nm(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "auto"])
     if not ok:
         return None
     seen, nets = set(), []
@@ -53,6 +53,102 @@ def wifi_list():
                      "secure": bool(parts[3].strip()), "active": parts[0] == "*"})
     return sorted(nets, key=lambda n: -n["signal"])
 
+
+
+def nm(args, timeout=30):
+    """nmcli as the normal user first (live users are in the netdev group), then through sudo if that is refused."""
+    ok, out = run(["nmcli"] + args, timeout)
+    if not ok and re.search(r"not authori|insufficient|permission|denied|polkit", out, re.I):
+        ok, out = run(["sudo", "-n", "nmcli"] + args, timeout)
+    return ok, out
+
+
+def rf(args):
+    ok, out = run(["rfkill"] + args)
+    return ok or run(["sudo", "-n", "rfkill"] + args)[0]
+
+
+def wifi_profiles():
+    ok, out = nm(["-t", "-f", "NAME,UUID,TYPE,TIMESTAMP", "con", "show"])
+    rows = []
+    for line in out.splitlines() if ok else []:
+        parts = line.replace("\\:", "\x00").split(":")
+        if len(parts) >= 3 and parts[2].endswith("wireless"):
+            rows.append({"name": parts[0].replace("\x00", ":"), "uuid": parts[1], "ts": int(parts[3] or 0) if len(parts) > 3 and parts[3].isdigit() else 0})
+    return sorted(rows, key=lambda r: -r["ts"])
+
+
+def wifi_forget(ssid):
+    n = 0
+    for p in wifi_profiles():
+        if p["name"] == ssid or p["name"].startswith(ssid + " "):
+            n += nm(["con", "delete", "uuid", p["uuid"]])[0]
+    return n
+
+
+def wifi_connect(ssid, password):
+    """Connect, and when NetworkManager says 'activation failed' retry with other settings that cover the usual causes
+    (stale saved profile, random MAC address, power saving, WPA3/PMF mismatch)."""
+    import time as _t
+    nm(["radio", "wifi", "on"])
+    rf(["unblock", "wifi"])
+    nm(["dev", "wifi", "rescan"])
+    _t.sleep(2)
+    wifi_forget(ssid)
+    last = ""
+    base = ["con", "add", "type", "wifi", "ifname", "*", "con-name", ssid, "ssid", ssid,
+            "802-11-wireless.cloned-mac-address", "permanent", "802-11-wireless.powersave", "2"]
+    attempts = [["dev", "wifi", "connect", ssid] + (["password", password] if password else [])]
+    if password:
+        sec = ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password]
+        attempts += [base + sec, base + sec + ["wifi-sec.pmf", "1", "wifi-sec.proto", "rsn"], base + sec + ["wifi-sec.pmf", "1", "wifi-sec.proto", "wpa"]]
+    else:
+        attempts += [base]
+    for i, cmd in enumerate(attempts):
+        if i:
+            wifi_forget(ssid)
+            ok, out = nm(cmd)
+            if ok:
+                ok, out = nm(["con", "up", "id", ssid], 50)
+        else:
+            ok, out = nm(cmd, 50)
+        if ok:
+            nm(["con", "modify", "id", ssid, "connection.autoconnect", "yes", "connection.autoconnect-retries", "0"])
+            return True, ""
+        last = out or last
+        _t.sleep(2)
+    wifi_forget(ssid)
+    return False, last or "Could not connect"
+
+
+def wifi_diag():
+    parts = []
+    for title, cmd in (("Devices", ["nmcli", "dev", "status"]), ("Radios", ["nmcli", "radio"]), ("rfkill", ["rfkill", "list"]), ("Regulatory domain", ["iw", "reg", "get"]),
+                       ("IP", ["ip", "-br", "addr"]), ("NetworkManager log", ["journalctl", "-b", "-u", "NetworkManager", "-n", "25", "--no-pager"]),
+                       ("wpa_supplicant log", ["journalctl", "-b", "-u", "wpa_supplicant", "-n", "15", "--no-pager"])):
+        ok, out = run(cmd, 10)
+        if not ok and cmd[0] == "journalctl":
+            ok, out = run(["sudo", "-n"] + cmd, 10)
+        parts.append("== %s ==\n%s" % (title, out if out else "(no output)"))
+    return "\n\n".join(parts)
+
+
+def wifi_watchdog():
+    """If Wi-Fi is on but not connected, bring the most recently used saved network back up."""
+    import time as _t
+    while True:
+        _t.sleep(40)
+        try:
+            ok, out = nm(["-t", "-f", "TYPE,STATE", "dev"])
+            if not ok or not any(l.startswith("wifi:") for l in out.splitlines()) or any(l.startswith("wifi:connect") for l in out.splitlines()):
+                continue
+            ok, radio = nm(["radio", "wifi"])
+            if radio.strip() != "enabled":
+                continue
+            for p in wifi_profiles()[:1]:
+                nm(["con", "up", "uuid", p["uuid"]], 40)
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------- GitHub OTA updates
@@ -187,7 +283,7 @@ def install_updates():
                 path = os.path.join(stage, name)
                 cmd = [sys.executable, path] if name.endswith(".py") else (["sh", path] if os.name != "nt" else None)
                 if cmd:
-                    ok, out = run(cmd, 300, ROOT)
+                    ok, out = run(cmd, 1200, ROOT)
                     script_out += "%s: %s\n%s\n" % (name, "ok" if ok else "FAILED", out[-1500:])
         with open(STATE_FILE, "w") as fh:
             json.dump(state, fh)
@@ -201,8 +297,9 @@ def restart_soon(server):
         time.sleep(0.8)
         server.server_close()
         argv = [sys.executable] + sys.argv
-        if "--no-browser" not in argv:
-            argv.append("--no-browser")
+        for flag in ("--no-browser", "--strict-port"):
+            if flag not in argv:
+                argv.append(flag)
         import subprocess
         subprocess.Popen(argv, cwd=ROOT, close_fds=True, start_new_session=os.name != "nt")
         os._exit(0)
@@ -384,13 +481,13 @@ def sys_info():
 def sys_set(key, value):
     """Apply one real setting. Returns (ok, message)."""
     if key == "wifi":
-        return run(["sudo", "-n", "nmcli", "radio", "wifi", "on" if value else "off"])
+        return nm(["radio", "wifi", "on" if value else "off"])
     if key == "airplane":
-        a = run(["sudo", "-n", "nmcli", "radio", "all", "off" if value else "on"])
-        b = run(["sudo", "-n", "rfkill", "block" if value else "unblock", "all"])
-        return a[0] or b[0], a[1] or b[1]
+        a = nm(["radio", "all", "off" if value else "on"])
+        b = rf(["block" if value else "unblock", "all"])
+        return a[0] or b, a[1]
     if key == "bluetooth":
-        ok, msg = run(["sudo", "-n", "rfkill", "unblock" if value else "block", "bluetooth"])
+        ok, msg = rf(["unblock" if value else "block", "bluetooth"]), ""
         if ok and value:
             run(["bluetoothctl", "power", "on"], 8)
         return ok, msg
@@ -530,6 +627,10 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/wifi":
                 nets = wifi_list()
                 return self.reply(200 if nets is not None else 500, {"networks": nets or [], "error": None if nets is not None else "Wi-Fi is not available"})
+            if path == "/api/wifi/diag":
+                return self.reply(200, {"text": wifi_diag()})
+            if path == "/api/wifi/saved":
+                return self.reply(200, {"names": [p["name"] for p in wifi_profiles()]})
             if path == "/api/sys/info":
                 return self.reply(200, sys_info())
             if path == "/api/sys/timezones":
@@ -583,10 +684,9 @@ class Handler(SimpleHTTPRequestHandler):
             ssid, password = str(data.get("ssid", "")), str(data.get("password", ""))
             if not ssid or len(ssid) > 64 or len(password) > 128 or ssid.startswith("-"):
                 return self.reply(400, {"error": "bad network"})
-            cmd = ["sudo", "-n", "nmcli", "dev", "wifi", "connect", ssid]
-            if password:
-                cmd += ["password", password]
-            ok, msg = run(cmd, 45)
+            if data.get("action") == "forget":
+                return self.reply(200, {"ok": True, "removed": wifi_forget(ssid)})
+            ok, msg = wifi_connect(ssid, password)
             return self.reply(200 if ok else 400, {"ok": ok, "error": None if ok else msg})
         if path == "/api/sys/set":
             try:
@@ -646,6 +746,7 @@ def main():
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--lan", action="store_true")
+    parser.add_argument("--strict-port", action="store_true", help="never move to another port (saved data belongs to the port)")
     parser.add_argument("--system", action="store_true", help="enable power and Wi-Fi controls (Arnold OS live USB)")
     args = parser.parse_args()
     global SYSTEM
@@ -654,12 +755,20 @@ def main():
     handler = functools.partial(Handler, directory=ROOT)
     host = "0.0.0.0" if args.lan else "127.0.0.1"
     server = None
-    for port in range(args.port, args.port + 20):
+    # Saved data belongs to the address, so wait for the chosen port (a restart or a slow shutdown can hold it for a moment)
+    for _ in range(80):
         try:
-            server = Server((host, port), handler)
+            server = Server((host, args.port), handler)
             break
         except OSError:
-            continue
+            time.sleep(0.25)
+    if server is None and not args.strict_port:
+        for port in range(args.port + 1, args.port + 20):
+            try:
+                server = Server((host, port), handler)
+                break
+            except OSError:
+                continue
     if server is None:
         sys.exit("No free port found. Try: python server.py --port 9000")
 
@@ -678,6 +787,8 @@ def main():
         except OSError:
             pass
     print("Press Ctrl+C or close this window to stop.")
+    if SYSTEM:
+        threading.Thread(target=wifi_watchdog, daemon=True).start()
     if not args.no_browser:
         threading.Timer(0.5, webbrowser.open, [url]).start()
     try:

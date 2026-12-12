@@ -183,11 +183,14 @@ async function installUpdate() {
   if (!(await UI.confirm('Install the system update?', `Downloads ${U.changes.length} file${U.changes.length === 1 ? '' : 's'} from ${REPO}/${UPDATES}, replaces the OS files (old ones are kept in .update-backup), runs update.py or update.sh if included, then restarts Arnold OS. Update scripts run with full access to this computer. Only install updates you trust.`, 'Install'))) return;
   U.status = 'installing'; OS.emit('settings', 'update');
   OS.flush();
+  let reply = {};
   try {
-    const r = await OS.host.call('/api/update/install', {});
-    if (r.script) console.log(r.script);
+    reply = await OS.host.call('/api/update/install', {});
   } catch (e) { U.status = 'error'; U.error = e.message; OS.emit('settings', 'update'); return toast('Update failed: ' + e.message); }
   U.status = 'restarting'; OS.emit('settings', 'update');
+  if (/REBOOT_RECOMMENDED/.test(reply.script || '') && await UI.confirm('Restart the computer?', 'The update is installed. Saving your data finishes after one restart.', 'Restart')) {
+    OS.flush(); await OS.host.call('/api/power', { action: 'reboot' }).catch(() => {}); return;
+  }
   await sleep(1800);
   for (let i = 0; i < 60; i++) {
     try { const r = await fetch('/api/status', { cache: 'no-store' }); if (r.ok) break; } catch (e) { /* still restarting */ }
@@ -254,9 +257,26 @@ OS.ext = {
     if (OS.host.system) rows.push(row('apps', 'Add app to home screen', `${(state.hostApps || []).length} added from this computer`, () => env.go('hostapps')));
     return rows;
   },
+  wifiFailed(ssid, message) {
+    UI.modal(close => {
+      const pre = h('pre', { style: 'max-height:200px;overflow:auto;white-space:pre-wrap;font:11px/1.35 ui-monospace,monospace;user-select:text;margin:8px 0' }, 'Collecting details…');
+      OS.host.call('/api/wifi/diag').then(d => { pre.textContent = d.text; }).catch(() => { pre.textContent = '(no details available)'; });
+      return h('div', { class: 'dialog' }, h('h3', {}, 'Could not connect to ' + ssid),
+        h('p', {}, message), h('p', { class: 'muted' }, 'Check the password (it is case sensitive) and move closer to the router. Arnold OS already retried with other security settings. Details for troubleshooting:'), pre,
+        h('div', { class: 'actions' }, h('button', { class: 'btn text', onclick: () => close() }, 'Close')));
+    });
+  },
   network(env) {
     const i = OS.host.info || {};
-    return OS.host.system ? env.list(row('info', 'IP address', (i.ip || []).join(', ') || 'Not connected')) : h('p', { class: 'muted', style: 'margin:0 6px' }, 'These switches are a simulation in the browser. On the Arnold OS USB they control the real Wi-Fi, Bluetooth and airplane mode.');
+    const tools = OS.host.system ? env.list(
+      row('info', 'Network diagnostics', 'Shows why a connection fails', async () => { const d = await guard(() => OS.host.call('/api/wifi/diag')); if (d) UI.modal(close => h('div', { class: 'dialog' }, h('h3', {}, 'Network diagnostics'), h('pre', { style: 'max-height:300px;overflow:auto;white-space:pre-wrap;font:11px/1.35 ui-monospace,monospace;user-select:text' }, d.text), h('div', { class: 'actions' }, h('button', { class: 'btn text', onclick: () => close() }, 'Close')))); }),
+      row('trash', 'Forget a saved network', 'Fixes a network that will not reconnect', async () => {
+        const d = await guard(() => OS.host.call('/api/wifi/saved'));
+        if (!d) return;
+        if (!d.names.length) return toast('No saved networks');
+        UI.menu('Forget which network?', d.names.map(n => [n, 'trash', async () => { await guard(() => OS.host.call('/api/wifi', { ssid: n, action: 'forget' })); toast('Forgot ' + n); }]));
+      })) : null;
+    return OS.host.system ? [env.list(row('info', 'IP address', (i.ip || []).join(', ') || 'Not connected')), tools] : h('p', { class: 'muted', style: 'margin:0 6px' }, 'These switches are a simulation in the browser. On the Arnold OS USB they control the real Wi-Fi, Bluetooth and airplane mode.');
   },
   display(env) {
     const i = OS.host.info || {};

@@ -91,9 +91,9 @@ function settings(ctx) {
     UI.menu('Wi-Fi networks', data.networks.map(n => [`${n.ssid}${n.active ? ' (connected)' : ''} · ${n.signal}%${n.secure ? ' 🔒' : ''}`, 'wifi', async () => {
       const password = n.secure && !n.active ? await UI.prompt('Password for ' + n.ssid, '', 'password') : '';
       if (password === null) return;
-      toast('Connecting…');
-      const r = await guard(() => OS.host.call('/api/wifi', { ssid: n.ssid, password }));
-      if (r?.ok) toast('Connected to ' + n.ssid);
+      toast('Connecting… this can take up to a minute');
+      try { await OS.host.call('/api/wifi', { ssid: n.ssid, password }); toast('Connected to ' + n.ssid); OS.host.call('/api/sys/info').then(i => { OS.host.info = i; }).catch(() => {}); }
+      catch (e) { OS.ext.wifiFailed(n.ssid, e.message); }
     }]));
   }
   const env = { go, render: () => render(), row, list, switchRow, choices, root };
@@ -196,7 +196,7 @@ function settings(ctx) {
     },
     system: () => ['System', [h('h2', {}, 'Navigation'), list(choices('nav', [['buttons', '3-button'], ['gesture', 'Gestures']])),
       h('h2', {}, 'About'), list(
-        row('info', 'Android version', OS.build.version + ' (API ' + OS.build.api + ')'), row('info', 'Build number', OS.build.number),
+        row('info', 'Arnold OS version', OS.build.version), row('info', 'Build number', OS.build.number),
         row('info', 'Kernel version', OS.build.kernel), row('info', 'Security update', OS.build.patch),
         row('display', 'Screen', `${root.clientWidth} × ${root.clientHeight} @ ${devicePixelRatio}x`),
         row('battery', 'Battery', Math.round(UI.battery.level * 100) + '%' + (UI.battery.real ? '' : ' (browser does not report it)')),
@@ -947,7 +947,7 @@ function browser(ctx) {
     else if (!allowedUrl(url)) body = h('div', { class: 'empty' }, 'This browser only opens Bing and Wikipedia.');
     else body = [
       h('div', { class: 'note' }, h('span', {}, 'Only Bing and Wikipedia pages can be shown. Links to other sites are blocked.')),
-      h('iframe', { src: url, title: 'Web page', referrerPolicy: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox' })];
+      h('iframe', { src: url, title: 'Web page', referrerPolicy: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-forms' })];
     tab.el.replaceChildren(...[body].flat());
     chrome_();
   }

@@ -1,6 +1,6 @@
 /* kernel.js - storage, virtual file system, permissions, notifications, audio, app manager */
 'use strict';
-const OS = window.OS = { build: { name: 'Arnold OS', version: '1.0', api: 31, number: 'ARNOLD.261211.001', kernel: '5.10.web', patch: 'December 2026' } };
+const OS = window.OS = { build: { name: 'Arnold OS', version: '1.1', api: 31, number: 'ARNOLD.261212.002', kernel: '5.10.web', patch: 'December 2026' } };
 const ROOT = '/storage/emulated/0';
 OS.ROOT = ROOT;
 
