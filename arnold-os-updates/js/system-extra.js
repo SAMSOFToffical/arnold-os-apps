@@ -135,7 +135,7 @@ OS.github = {
     const prefix = dir + '/';
     return (await repoTree(false)).tree.filter(x => x.type === 'blob' && x.path.startsWith(prefix)).map(x => ({ path: x.path.slice(prefix.length), url: RAW + x.path.split('/').map(encodeURIComponent).join('/'), size: x.size || 0 }));
   },
-  async install(entry) {
+  async install(entry, onProgress = () => {}) {
     if (!safeName(entry.name)) throw new Error('Unsupported app folder name');
     const files = await this.files(entry.name);
     const entryFile = entry.config.entry || 'index.html';
@@ -143,6 +143,8 @@ OS.github = {
     if (files.length > 300 || files.reduce((n, f) => n + f.size, 0) > 20e6) throw new Error('This app is too large (limit 20 MB)');
     const dir = '/data/apps/' + entry.name;
     const fresh = [];
+    let done = 0;
+    onProgress(0, files.length, 'Downloading…');
     for (const f of files) {
       if (f.path.split('/').some(p => p === '..' || p === '.' || p === '' || /[\\\0]/.test(p))) continue;
       const r = await fetch(f.url);
@@ -154,14 +156,17 @@ OS.github = {
       if (/^(text\/|application\/(json|javascript|xml)|image\/svg)/.test(mime)) data = new TextDecoder().decode(buf);
       else { let bin = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 8192) bin += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); data = `data:${mime};base64,${btoa(bin)}`; }
       fresh.push([f.path, data, mime]);
+      onProgress(++done, files.length + 1, `Downloading ${done} of ${files.length}`);
     }
     /* everything downloaded: now replace the saved copy */
+    onProgress(files.length, files.length + 1, 'Saving…');
     OS.kill('store:' + entry.name);
     await FS.remove(dir).catch(() => {});
     for (const [path, data, mime] of fresh) await FS.write(`${dir}/${path}`, data, mime);
     const iconFile = fresh.find(f => f[0] === (entry.config.iconFile || 'icon.png'));
     await OS.store.install({ name: entry.name, title: entry.title, config: entry.config, description: entry.description, vfs: dir, source: 'github', sha: entry.sha,
       icon: iconFile && iconFile[1].length < 200000 ? iconFile[1] : undefined });
+    onProgress(1, 1, 'Done');
   }
 };
 function mimeOf(p) {
@@ -191,9 +196,12 @@ async function installUpdate() {
   U.status = 'installing'; OS.emit('settings', 'update');
   OS.flush();
   let reply = {};
+  U.progress = null;
+  const poll = setInterval(async () => { try { U.progress = await OS.host.call('/api/update/progress'); OS.emit('settings', 'update'); } catch (e) { /* server busy */ } }, 600);
   try {
     reply = await OS.host.call('/api/update/install', {});
-  } catch (e) { U.status = 'error'; U.error = e.message; OS.emit('settings', 'update'); return toast('Update failed: ' + e.message); }
+    clearInterval(poll);
+  } catch (e) { clearInterval(poll); U.status = 'error'; U.error = e.message; OS.emit('settings', 'update'); return toast('Update failed: ' + e.message); }
   U.status = 'restarting'; OS.emit('settings', 'update');
   if (/REBOOT_RECOMMENDED/.test(reply.script || '') && await UI.confirm('Restart the computer?', 'The update is installed. Saving your data finishes after one restart.', 'Restart')) {
     OS.flush(); await OS.host.call('/api/power', { action: 'reboot' }).catch(() => {}); return;
@@ -260,6 +268,9 @@ OS.ext = {
   mainRows(env) {
     const rows = [];
     rows.push(row('down', 'System update', U.status === 'available' ? `Update available (${U.changes.length} file${U.changes.length === 1 ? '' : 's'})` : U.status === 'current' ? 'Up to date' : 'Check for updates', () => env.go('update')));
+    const P = OS.persist;
+    rows.push(row('storage', 'Saving your data', !P ? 'Check that everything is kept after shutdown' : P.persistent ? 'On: apps, settings and updates are kept' : 'NOT saved: tap to fix', () => env.go('saving')));
+    rows.push(row('edit', 'Keyboard shortcuts', 'Volume, brightness, apps and more', () => env.go('keys')));
     rows.push(row('globe', 'Weather location', state.weatherPlace ? state.weatherPlace.name : 'Using a sample forecast until you set one', () => pickWeatherPlace()));
     if (OS.host.system) rows.push(row('apps', 'Add app to home screen', `${(state.hostApps || []).length} added from this computer`, () => env.go('hostapps')));
     return rows;
@@ -320,12 +331,16 @@ OS.ext = {
         available: `${U.changes.length} file${U.changes.length === 1 ? '' : 's'} can be installed.`, installing: 'Installing the update…', restarting: 'Restarting Arnold OS…', error: 'Could not check: ' + U.error }[U.status];
       return ['System update', [h('div', { class: 'huge' }, U.status === 'available' ? 'Update available' : U.status === 'current' ? 'Up to date' : 'System update'),
         h('p', { class: 'muted', style: 'padding:0 6px 10px' }, msg, U.at ? ` Last checked ${new Date(U.at).toLocaleTimeString()}.` : ''),
+        busy ? h('div', { class: 'progwrap' }, h('div', { class: 'progress' + (U.status === 'installing' && U.progress && U.progress.total ? '' : ' indeterminate'), role: 'progressbar' }, h('i', { style: U.status === 'installing' && U.progress && U.progress.total ? `width:${Math.round(100 * U.progress.done / U.progress.total)}%` : '' })),
+          h('small', {}, U.status === 'installing' ? (U.progress && U.progress.stage ? U.progress.stage + (U.progress.total ? ` ${U.progress.done} of ${U.progress.total}` : '') : 'Starting…') : U.status === 'restarting' ? 'Restarting Arnold OS…' : 'Checking GitHub…')) : null,
         h('div', { class: 'center' }, h('button', { class: 'btn' + (U.status === 'available' ? ' tonal' : ''), disabled: busy || U.status === 'unsupported', onclick: () => checkUpdates(false) }, 'Check for updates'),
           U.status === 'available' ? h('button', { class: 'btn', disabled: busy, onclick: installUpdate }, 'Install update') : null),
         U.changes.length ? h('h2', {}, 'Files') : null,
         U.changes.length ? list(U.changes.map(c => row(c.status === 'new' ? 'plus' : c.status === 'script' ? 'gear' : 'edit', c.path, c.status === 'script' ? 'Update script, runs after install' : c.status === 'new' ? 'New file' : 'Changed file'))) : null,
         h('p', { class: 'muted', style: 'padding:10px 6px' }, `Source: github.com/${REPO}/${UPDATES}. The system is also checked at start-up.`)]];
     }
+    if (name === 'keys') return keysPage(env);
+    if (name === 'saving') return savingPage(env);
     if (name === 'hostapps') {
       if (!env.apps && !env.loading) {
         env.loading = true;
@@ -344,6 +359,181 @@ OS.ext = {
     return null;
   }
 };
+
+/* ---------- a second copy of all your data on the server (survives a wiped browser profile or a changed port) ---------- */
+const SNAP = OS.snapshot = { at: 0, ok: null, size: 0, checked: false };
+let lastFp = '', snapBusy = false;
+function fingerprint() {
+  const st = JSON.stringify(state); let hv = 5381;
+  for (let i = 0; i < st.length; i++) hv = ((hv << 5) + hv + st.charCodeAt(i)) | 0;
+  return hv + ':' + st.length + ':' + Object.values(FS.usage()).reduce((a, b) => a + b, 0);
+}
+async function saveSnapshot(force) {
+  if (!OS.host.updates || snapBusy || !SNAP.checked) return false;
+  const fp = fingerprint();
+  if (!force && fp === lastFp) return false;
+  snapBusy = true;
+  try {
+    OS.flush();
+    let text = OS.backup();
+    if (text.length > 150e6) { const b = JSON.parse(text); b.files = []; text = JSON.stringify(b); }   /* too big: keep settings and apps only */
+    const r = await fetch('/api/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Arnold': '1' }, body: text });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    lastFp = fp; SNAP.at = Date.now(); SNAP.ok = d.saved > 0; SNAP.size = d.size;
+    return SNAP.ok;
+  } catch (e) { SNAP.ok = false; return false; }
+  finally { snapBusy = false; }
+}
+OS.beforePower = () => Promise.race([(async () => { OS.flush(); await saveSnapshot(true); })(), sleep(8000)]);
+onHost(async () => {
+  if (!OS.host.updates) return;
+  try {
+    const r = await fetch('/api/snapshot', { cache: 'no-store' });
+    const d = r.ok ? await r.json() : null;
+    if (d && d.format === 'a12-backup' && OS.fresh) {
+      toast('Restoring your saved data…');
+      await OS.restoreBackup(OS.parseBackup(JSON.stringify(d)));   /* reloads the page */
+      return;
+    }
+  } catch (e) { return; }   /* could not check: do not overwrite anything */
+  SNAP.checked = true;
+  const flush0 = OS.flush; let snapTimer = 0;
+  OS.flush = () => { flush0(); clearTimeout(snapTimer); snapTimer = setTimeout(() => saveSnapshot(false), 3000); };   /* back up soon after every change */
+  setTimeout(() => saveSnapshot(true), 5000);
+  setInterval(() => saveSnapshot(false), 20000);
+  setInterval(() => saveSnapshot(true), 10 * 60000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSnapshot(false); });
+  loadPersist().then(st => {
+    if (st && st.live && !st.persistent && OS.host.system) OS.notify({ appId: 'settings', title: 'Your data is not being saved', text: 'Open Settings, then Saving your data, and tap Set up saving. Without it, everything is lost when you shut down.' });
+  });
+});
+
+/* ---------- is data kept across restarts? ---------- */
+async function loadPersist() {
+  try { OS.persist = await OS.host.call('/api/persist/status'); } catch (e) { OS.persist = null; }
+  OS.emit('settings', 'persist');
+  return OS.persist;
+}
+async function setupSaving() {
+  toast('Setting up saving. This can take a minute…');
+  try { const r = await OS.host.call('/api/persist/setup', {}); toast(r.message); }
+  catch (e) { UI.modal(close => h('div', { class: 'dialog' }, h('h3', {}, 'Could not set up saving'), h('p', {}, e.message), h('div', { class: 'actions' }, h('button', { class: 'btn text', onclick: () => close() }, 'Close')))); }
+  await loadPersist();
+}
+async function restartNow() {
+  if (!(await UI.confirm('Restart the computer?', 'Your data is saved first.', 'Restart'))) return;
+  await OS.beforePower();
+  OS.host.call('/api/power', { action: 'reboot' }).catch(e => toast(e.message));
+}
+
+/* ---------- keyboard shortcuts ---------- */
+const step = (key, d, lo, hi) => OS.set(key, Math.max(lo, Math.min(hi, (state[key] ?? 50) + d)));
+let hudEl, hudTimer = 0;
+function hud(label, fraction) {
+  if (!hudEl) { hudEl = h('div', { class: 'hud', hidden: true, role: 'status' }); document.body.append(hudEl); }
+  hudEl.replaceChildren(h('span', {}, label), fraction == null ? null : h('div', { class: 'progress' }, h('i', { style: `width:${Math.round(fraction * 100)}%` })));
+  hudEl.hidden = false; clearTimeout(hudTimer); hudTimer = setTimeout(() => { hudEl.hidden = true; }, 1300);
+}
+const ACTIONS = [
+  ['volUp', 'Volume up', 'Alt+=', () => { step('volume', 5, 0, 100); hud('Volume ' + state.volume + '%', state.volume / 100); }],
+  ['volDown', 'Volume down', 'Alt+-', () => { step('volume', -5, 0, 100); hud('Volume ' + state.volume + '%', state.volume / 100); }],
+  ['mute', 'Mute / unmute', 'Alt+M', () => { if (state.volume) { state.prevVolume = state.volume; OS.set('volume', 0); hud('Muted', 0); } else { OS.set('volume', state.prevVolume || 50); hud('Volume ' + state.volume + '%', state.volume / 100); } }],
+  ['briUp', 'Brightness up', 'Alt+.', () => { step('brightness', 10, 10, 100); hud('Brightness ' + state.brightness + '%', state.brightness / 100); }],
+  ['briDown', 'Brightness down', 'Alt+,', () => { step('brightness', -10, 10, 100); hud('Brightness ' + state.brightness + '%', state.brightness / 100); }],
+  ['home', 'Home', 'Alt+H', () => UI.goHome()],
+  ['back', 'Back', 'Alt+B', () => UI.goBack()],
+  ['recents', 'Recent apps', 'Alt+R', () => UI.openRecents()],
+  ['shade', 'Quick settings and notifications', 'Alt+Q', () => UI.openShade()],
+  ['drawer', 'All apps and search', 'Alt+A', () => UI.openDrawer()],
+  ['lock', 'Lock the screen', 'Alt+L', () => UI.lock && UI.lock()],
+  ['settings', 'Open Settings', 'Alt+S', () => OS.launch('settings')],
+  ['terminal', 'Open Terminal', 'Alt+T', () => OS.launch('terminal')],
+  ['browser', 'Open Browser', 'Alt+W', () => OS.launch('browser')],
+  ['files', 'Open Files', 'Alt+F', () => OS.launch('files')],
+  ['wifi', 'Wi-Fi on / off', 'Alt+I', () => { OS.set('wifi', !state.wifi); hud('Wi-Fi ' + (state.wifi ? 'on' : 'off')); }],
+  ['plane', 'Airplane mode', 'Alt+P', () => { UI.setAirplane(!state.airplane); hud('Airplane mode ' + (state.airplane ? 'on' : 'off')); }],
+  ['bt', 'Bluetooth on / off', 'Alt+U', () => { OS.set('bluetooth', !state.bluetooth); hud('Bluetooth ' + (state.bluetooth ? 'on' : 'off')); }],
+  ['dark', 'Dark theme', 'Alt+D', () => { OS.set('dark', !state.dark); hud('Dark theme ' + (state.dark ? 'on' : 'off')); }]
+];
+const MEDIA = { AudioVolumeUp: 'volUp', AudioVolumeDown: 'volDown', AudioVolumeMute: 'mute', BrightnessUp: 'briUp', BrightnessDown: 'briDown' };
+const keyName = e => {
+  const c = e.code || '';
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+  if (/^Digit\d$/.test(c)) return c.slice(5);
+  if (/^F\d{1,2}$/.test(c)) return c;
+  const map = { Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Space: 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'Enter', Tab: 'Tab', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Delete: 'Delete', Insert: 'Insert' };
+  return map[c] || (e.key && e.key.length === 1 ? e.key.toUpperCase() : e.key);
+};
+const combo = e => {
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return '';
+  return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta', keyName(e)].filter(Boolean).join('+');
+};
+const bindingOf = id => (state.keys && id in state.keys ? state.keys[id] : (ACTIONS.find(a => a[0] === id) || [])[2]) || '';
+let capturing = false;
+window.addEventListener('keydown', e => {
+  if (capturing) return;
+  const media = MEDIA[e.key];
+  const c = media ? '' : combo(e);
+  const action = media ? ACTIONS.find(a => a[0] === media) : (c && ACTIONS.find(a => bindingOf(a[0]) === c));
+  if (!action) return;
+  const t = e.target;
+  const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  if (!media && typing && !/Ctrl|Alt|Meta/.test(c) && !/^F\d/.test(c)) return;   /* plain keys never steal typing */
+  const locked = UI.isLocked && UI.isLocked();
+  if (locked && !['volUp', 'volDown', 'mute', 'briUp', 'briDown'].includes(action[0])) return;
+  e.preventDefault(); e.stopPropagation();
+  action[3]();
+}, true);
+function keysPage(env) {
+  const kbd = id => h('kbd', {}, bindingOf(id) || 'None');
+  return ['Keyboard shortcuts', [
+    h('p', { class: 'muted', style: 'padding:0 6px 10px' }, 'Tap a shortcut to change it. The keyboard’s own volume and brightness keys also work when the computer sends them.'),
+    list(ACTIONS.map(a => row('edit', a[1], null, () => rebind(a, env), h('span', { class: 'keyrow', style: 'padding-right:6px' }, kbd(a[0]))))),
+    h('div', { class: 'center', style: 'padding:14px' }, h('button', { class: 'btn tonal', onclick: () => { delete state.keys; OS.save(); env.render(); toast('Shortcuts reset'); } }, 'Reset to defaults'))]];
+}
+async function rebind(a, env) {
+  capturing = true;
+  let onKey;
+  const got = await UI.modal(close => {
+    onKey = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') return close(null);
+      const c = combo(e);
+      if (!c) return;
+      if (!/Ctrl|Alt|Meta/.test(c) && !/^F\d/.test(c)) return toast('Include Ctrl, Alt or Meta so typing still works');
+      close(c);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return h('div', { class: 'dialog' }, h('h3', {}, a[1]), h('p', {}, 'Press the new keys now…'), h('p', { class: 'muted' }, 'Esc cancels.'),
+      h('div', { class: 'actions' }, h('button', { class: 'btn text', onclick: () => close(null) }, 'Cancel')));
+  });
+  capturing = false; window.removeEventListener('keydown', onKey, true);
+  if (!got) return;
+  state.keys = state.keys || {};
+  for (const o of ACTIONS) if (o[0] !== a[0] && bindingOf(o[0]) === got) state.keys[o[0]] = '';   /* one shortcut, one action */
+  state.keys[a[0]] = got; OS.save(); env.render(); toast(a[1] + ': ' + got);
+}
+function savingPage(env) {
+  if (!env.persistAsked) { env.persistAsked = true; loadPersist().then(() => env.render()); }
+  const P = OS.persist;
+  const when = t => new Date(t * 1000).toLocaleString();
+  const how = { full: 'Full persistence on the USB stick', partition: 'A data partition on the USB stick', image: 'A data file on the USB stick', none: '' };
+  const good = P && P.persistent;
+  return ['Saving your data', [
+    h('div', { class: 'huge' }, !P ? 'Checking…' : good ? 'Your data is saved' : 'Your data is NOT saved'),
+    h('p', { class: 'muted', style: 'padding:0 6px 10px' }, !P ? '' : good
+      ? (P.live ? `${how[P.how] || 'Storage'} keeps your apps, wallpaper, settings, system updates and Wi-Fi passwords across restarts.` : 'This runs from an installed folder, so the browser keeps your data. A backup copy is also kept.')
+      : 'This USB stick is running from memory, so apps, settings and updates are lost when you shut down. Tap “Set up saving”, then restart once.'),
+    h('div', { class: 'center' },
+      P && P.live && !good ? h('button', { class: 'btn', onclick: async () => { await setupSaving(); env.render(); } }, P.created ? 'Finish setup' : 'Set up saving') : null,
+      P && P.live && P.created && !good ? h('button', { class: 'btn tonal', onclick: restartNow }, 'Restart now') : null,
+      h('button', { class: 'btn tonal', onclick: async () => { const ok = await saveSnapshot(true); toast(ok ? 'Backup copy saved' : 'Could not save a backup copy'); loadPersist().then(() => env.render()); } }, 'Save a backup copy now')),
+    h('h2', {}, 'Backup copy'),
+    list(row('info', P && P.snapshot ? 'Saved ' + when(P.snapshot.at) : 'No backup copy yet', P && P.snapshot ? bytes(P.snapshot.size) + ' · ' + P.snapshot.path : 'A copy of your apps and settings is kept next to the OS and restored if the browser loses them.')),
+    P && P.log ? h('h2', {}, 'Details') : null,
+    P && P.log ? h('pre', { style: 'white-space:pre-wrap;font:11px/1.4 ui-monospace,monospace;padding:6px;user-select:text' }, P.log) : null]];
+}
 
 /* ---------- Terminal: real bash on this computer when running on the USB, the virtual one otherwise ---------- */
 function realTerminal(ctx) {

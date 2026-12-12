@@ -24,11 +24,9 @@ sudo -n apt-get install -y -q bluez rfkill brightnessctl pulseaudio-utils x11-xs
 
 echo "[4/4] Saving your data"
 sudo -n install -m 0755 "$(pwd)/system/arnold-data-setup" /usr/local/sbin/arnold-data-setup
-printf '[Unit]\nDescription=Keep Arnold OS data on the USB stick\nAfter=local-fs.target live-config.service\nBefore=getty@tty1.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/sbin/arnold-data-setup boot\n[Install]\nWantedBy=multi-user.target\n' | sudo -n tee /etc/systemd/system/arnold-data.service >/dev/null
-sudo -n systemctl daemon-reload
-sudo -n systemctl enable arnold-data.service >/dev/null 2>&1
+sudo -n /usr/local/sbin/arnold-data-setup install
 sudo -n /usr/local/sbin/arnold-data-setup create
-if blkid -L arnold-data >/dev/null 2>&1; then
+if blkid -L arnold-data >/dev/null 2>&1 || [ -f /run/live/medium/arnold-data.img ]; then
   echo "Your data partition is ready. It is used from the next start."
   echo "REBOOT_RECOMMENDED"
 else

@@ -100,7 +100,7 @@ def wifi_connect(ssid, password):
             "802-11-wireless.cloned-mac-address", "permanent", "802-11-wireless.powersave", "2"]
     attempts = [["dev", "wifi", "connect", ssid] + (["password", password] if password else [])]
     if password:
-        sec = ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password]
+        sec = ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password, "wifi-sec.psk-flags", "0"]
         attempts += [base + sec, base + sec + ["wifi-sec.pmf", "1", "wifi-sec.proto", "rsn"], base + sec + ["wifi-sec.pmf", "1", "wifi-sec.proto", "wpa"]]
     else:
         attempts += [base]
@@ -114,6 +114,9 @@ def wifi_connect(ssid, password):
             ok, out = nm(cmd, 50)
         if ok:
             nm(["con", "modify", "id", ssid, "connection.autoconnect", "yes", "connection.autoconnect-retries", "0"])
+            if password:   # make sure the password is saved in the system profile (not held by a login agent)
+                nm(["con", "modify", "id", ssid, "wifi-sec.psk-flags", "0", "wifi-sec.psk", password])
+            run(["sync"])
             return True, ""
         last = out or last
         _t.sleep(2)
@@ -149,6 +152,80 @@ def wifi_watchdog():
                 nm(["con", "up", "uuid", p["uuid"]], 40)
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------- saving your data
+HOME = os.path.expanduser("~")
+SNAP_DIRS = ["/run/arnold-data/snapshot", os.path.join(HOME, ".arnold-data")]
+SNAP_LOCK = threading.Lock()
+PROGRESS = {"stage": "", "done": 0, "total": 0}
+
+
+def snap_dirs():
+    out = []
+    for d in SNAP_DIRS:
+        parent = os.path.dirname(d)
+        if os.path.isdir(d) or os.path.isdir(parent):
+            out.append(d)
+    return out
+
+
+def snap_write(data):
+    saved = []
+    with SNAP_LOCK:
+        for d in snap_dirs():
+            try:
+                os.makedirs(d, mode=0o700, exist_ok=True)
+                cur, tmp, prev = (os.path.join(d, n) for n in ("snapshot.json", "snapshot.tmp", "snapshot.prev.json"))
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+                if os.path.isfile(cur):
+                    os.replace(cur, prev)
+                os.replace(tmp, cur)
+                saved.append(d)
+            except OSError:
+                continue
+    return saved
+
+
+def snap_newest():
+    best = None
+    for d in snap_dirs():
+        for name in ("snapshot.json", "snapshot.prev.json"):
+            p = os.path.join(d, name)
+            if os.path.isfile(p) and (best is None or os.path.getmtime(p) > best[0]):
+                best = (os.path.getmtime(p), p)
+    return best
+
+
+def persist_status():
+    live = os.path.ismount("/run/live/medium")
+    full = os.path.isdir("/run/live/persistence")
+    store = os.path.ismount("/run/arnold-data")
+    bound = os.path.ismount(HOME)
+    how = "full" if full else ("image" if os.path.isfile("/run/live/medium/arnold-data.img") else "partition") if (store and bound) else "none"
+    created = bool(run(["blkid", "-L", "arnold-data"])[1]) or os.path.isfile("/run/live/medium/arnold-data.img")
+    snap = snap_newest()
+    log = read_file("/var/log/arnold-data.log").splitlines()[-12:]
+    return {"live": live, "persistent": (not live) or full or (store and bound), "how": how, "created": created,
+            "snapshot": {"at": snap[0], "path": snap[1], "size": os.path.getsize(snap[1])} if snap else None, "log": "\n".join(log)}
+
+
+def persist_setup():
+    script = os.path.join(ROOT, "system", "arnold-data-setup")
+    if not os.path.isfile(script):
+        return False, "system/arnold-data-setup is missing. Install the latest system update first."
+    ok, out = run(["sudo", "-n", "install", "-m", "0755", script, "/usr/local/sbin/arnold-data-setup"])
+    if not ok:
+        return False, "Could not use sudo: " + out
+    run(["sudo", "-n", "/usr/local/sbin/arnold-data-setup", "install"], 60)
+    run(["sudo", "-n", "/usr/local/sbin/arnold-data-setup", "create"], 600)
+    st = persist_status()
+    if st["created"]:
+        return True, "Storage is ready. Restart to start using it."
+    return False, "Could not create storage on the stick. " + st["log"][-300:]
 
 
 # ---------------------------------------------------------------- GitHub OTA updates
@@ -272,6 +349,7 @@ def install_updates():
     os.makedirs(stage)
     try:
         got = {}
+        PROGRESS.update(stage="Downloading", done=0, total=len(want))
         for f in files:
             if f["rel"] not in want:
                 continue
@@ -287,6 +365,8 @@ def install_updates():
             with open(dest, "wb") as fh:
                 fh.write(data)
             got[f["rel"]] = f["sha"]
+            PROGRESS["done"] += 1
+        PROGRESS.update(stage="Installing", done=0, total=len(got))
         # everything downloaded and verified: now replace files, keeping a backup of each
         backup = os.path.join(ROOT, ".update-backup", time.strftime("%Y%m%d-%H%M%S"))
         applied = []
@@ -300,9 +380,21 @@ def install_updates():
             os.makedirs(os.path.dirname(target), exist_ok=True)
             os.replace(os.path.join(stage, *rel.split("/")), target)
             applied.append(rel)
+            PROGRESS["done"] += 1
         state = load_state()
+        # discard files that an earlier update installed and the repository no longer has
+        remote_set = {f["rel"] for f in files}
+        for rel in [r for r in state if r not in remote_set and r not in SCRIPTS and safe_rel(r)]:
+            old = os.path.join(ROOT, *rel.split("/"))
+            if os.path.isfile(old):
+                os.makedirs(os.path.dirname(os.path.join(backup, *rel.split("/"))), exist_ok=True)
+                shutil.copy2(old, os.path.join(backup, *rel.split("/")))
+                os.remove(old)
+                applied.append("removed " + rel)
+            state.pop(rel, None)
         state.update(got)
         script_out = ""
+        PROGRESS.update(stage="Running the update script", done=0, total=0)
         for name in SCRIPTS:
             if name in got:
                 path = os.path.join(stage, name)
@@ -312,6 +404,12 @@ def install_updates():
                     script_out += "%s: %s\n%s\n" % (name, "ok" if ok else "FAILED", out[-1500:])
         with open(STATE_FILE, "w") as fh:
             json.dump(state, fh)
+        # keep only the newest backup, so old versions do not pile up
+        root_b = os.path.join(ROOT, ".update-backup")
+        if os.path.isdir(root_b):
+            for old in sorted(os.listdir(root_b))[:-1]:
+                shutil.rmtree(os.path.join(root_b, old), ignore_errors=True)
+        run(["sync"])
         return {"ok": True, "updated": applied, "script": script_out.strip()}
     finally:
         shutil.rmtree(stage, ignore_errors=True)
@@ -630,9 +728,9 @@ class Handler(SimpleHTTPRequestHandler):
     def local_only(self):
         return SYSTEM and self.trusted()
 
-    def body(self):
+    def body(self, limit=1 << 20):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 1 << 20:
+        if n > limit:
             raise ValueError("too big")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -644,6 +742,21 @@ class Handler(SimpleHTTPRequestHandler):
             return super().do_GET()
         q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
         try:
+            if path == "/api/update/progress" and self.trusted():
+                return self.reply(200, PROGRESS)
+            if path == "/api/snapshot" and self.trusted():
+                best = snap_newest()
+                if not best:
+                    return self.reply(200, {"snapshot": None})
+                with open(best[1], "rb") as f:
+                    raw = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                return self.wfile.write(raw)
+            if path == "/api/persist/status" and self.trusted():
+                return self.reply(200, persist_status())
             if path == "/api/update/check" and self.trusted():
                 files, changes = check_updates(q.get("force") == "1")
                 return self.reply(200, {"changes": changes, "total": len(files)})
@@ -686,11 +799,14 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self.path.startswith("/api/") or not self.trusted() or self.headers.get("X-Arnold") != "1":
             return self.reply(403, {"error": "unavailable"})
+        path = self.path
         try:
-            data = self.body()
+            data = self.body(256 << 20 if path == "/api/snapshot" else 1 << 20)
         except ValueError:
             return self.reply(400, {"error": "bad request"})
-        path = self.path
+        if path == "/api/snapshot":
+            raw = json.dumps(data).encode()
+            return self.reply(200, {"ok": True, "saved": len(snap_write(raw)), "size": len(raw)})
         if path == "/api/update/install":
             try:
                 result = install_updates()
@@ -701,7 +817,11 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if not SYSTEM:
             return self.reply(403, {"error": "unavailable"})
+        if path == "/api/persist/setup":
+            ok, msg = persist_setup()
+            return self.reply(200 if ok else 400, {"ok": ok, "message": msg, "error": None if ok else msg})
         if path == "/api/power" and data.get("action") in ("poweroff", "reboot"):
+            run(["sync"])
             self.reply(200, {"ok": True})
             run(["sudo", "-n", "systemctl", data["action"]])
             return

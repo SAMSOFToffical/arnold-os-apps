@@ -989,7 +989,8 @@ function browser(ctx) {
 /* =================== App Store =================== */
 function appstore(ctx) {
   const root = ctx.root;
-  let catalog = null, detail = null, busy = null;
+  let catalog = null, detail = null, busy = null, prog = 0;
+  const bar_ = (f, label) => h('div', { class: 'progress' + (f == null ? ' indeterminate' : ''), role: 'progressbar', 'aria-label': label || 'Progress', 'aria-valuenow': f == null ? undefined : Math.round(f * 100) }, h('i', { style: f == null ? '' : `width:${Math.round(f * 100)}%` }));
   const sideloaded = () => Object.entries(state.installed).map(([name, r]) => Object.assign({ name }, r));
   let remote = [], remoteInfo = '';
   const entries = () => {
@@ -997,18 +998,43 @@ function appstore(ctx) {
     return [...all, ...sideloaded().filter(s => !all.some(c => c.name === s.name))];
   };
   const shown = e => e.title || e.name;
-  const outdated = e => e.source === 'github' && e.sha && state.installed[e.name] && state.installed[e.name].sha !== e.sha;
+  const outdated = e => state.installed[e.name] && (e.source === 'github'
+    ? e.sha && state.installed[e.name].sha !== e.sha
+    : e.config && e.config.version && state.installed[e.name].config && state.installed[e.name].config.version !== e.config.version && catalog && catalog.some(c => c.name === e.name));
+  const updatable = () => entries().filter(outdated);
+  let updateMsg = '', updAll = null;
+  async function checkUpdates() {
+    updateMsg = 'Checking for updates…'; render();
+    await loadRemote(true);
+    const n = updatable().length;
+    updateMsg = n ? `${n} update${n === 1 ? '' : 's'} available` : `All ${Object.keys(state.installed).length} installed apps are up to date`;
+    render();
+  }
+  async function updateAll() {
+    const list = updatable();
+    if (!list.length) return;
+    if (list.some(e => e.source === 'github') && !(await UI.confirm(`Update ${list.length} app${list.length === 1 ? '' : 's'}?`, 'Apps from GitHub run code with full access to this OS. Only update apps you trust.', 'Update all'))) return;
+    for (let i = 0; i < list.length; i++) {
+      updAll = { i: i + 1, n: list.length }; busy = list[i].name; prog = null; progLabel = `Updating ${shown(list[i])} (${i + 1} of ${list.length})`; render();
+      try { await (list[i].source === 'github' ? OS.github.install(list[i], (d, t) => { prog = t ? d / t : null; paintProgress(); }) : OS.store.install(list[i])); }
+      catch (e) { toast(`${shown(list[i])}: ${e.message}`); }
+    }
+    updAll = null; busy = null; updateMsg = 'All apps are up to date'; render(); toast('Apps updated');
+  }
 
   async function install(entry) {
     if (!OS.online()) return toast('You’re offline. Turn on Wi-Fi to install apps.');
     if (entry.source === 'github' && !(await UI.confirm(`${state.installed[entry.name] ? 'Update' : 'Install'} “${shown(entry)}” from GitHub?`, 'It is saved on this device so it runs offline. Apps run code with full access to this OS. Only install apps you trust.', state.installed[entry.name] ? 'Update' : 'Install'))) return;
-    busy = entry.name; render();
-    await guard(() => entry.source === 'github' ? OS.github.install(entry) : OS.store.install(entry));
+    busy = entry.name; prog = null; render();
+    await guard(() => entry.source === 'github' ? OS.github.install(entry, (done, total, what) => { prog = total ? done / total : null; progLabel = what; paintProgress(); }) : OS.store.install(entry));
     busy = null; render();
   }
+  let progLabel = '';
+  function paintProgress() { document.querySelectorAll('[data-prog]').forEach(el => el.replaceWith(progressNode())); }
+  const progressNode = () => { const n = h('div', { 'data-prog': '1', class: 'progwrap' }, bar_(prog), h('small', {}, progLabel || 'Installing…')); return n; };
   function buttons(e) {
     const installed = !!state.installed[e.name];
-    if (busy === e.name) return h('button', { class: 'btn', disabled: true }, 'Installing…');
+    if (busy === e.name) return h('button', { class: 'btn', disabled: true }, prog == null ? 'Installing…' : Math.round(prog * 100) + '%');
     if (!installed) return h('button', { class: 'btn', onclick: ev => { ev.stopPropagation(); install(e); } }, 'Install');
     if (outdated(e)) return h('button', { class: 'btn', onclick: ev => { ev.stopPropagation(); install(e); } }, 'Update');
     return h('button', { class: 'btn tonal', onclick: ev => { ev.stopPropagation(); OS.launch('store:' + e.name); } }, 'Open');
@@ -1046,6 +1072,7 @@ function appstore(ctx) {
         h('div', { class: 'center' }, big),
         h('p', { class: 'muted', style: 'text-align:center' }, `${e.config.category || 'App'} · version ${e.config.version || '1.0'}`),
         h('div', { class: 'chips', style: 'justify-content:center' }, categoriesOf(e).map(c => h('button', { class: 'chip', onclick: () => { detail = null; cat = c; render(); } }, c))),
+        busy === e.name ? progressNode() : null,
         h('div', { class: 'center' }, buttons(e), state.installed[e.name] ? h('button', { class: 'btn text', onclick: async () => { if (await UI.confirm(`Uninstall ${e.name}?`, '', 'Uninstall')) { OS.store.uninstall(e.name); render(); } } }, 'Uninstall') : null),
         h('h2', {}, 'About this app'), h('p', { style: 'padding:0 6px 16px;line-height:1.5' }, e.description),
         h('h2', {}, 'Permissions'), list((e.config.permissions || []).map(p => row('lock', p, OS.PERMS[p] || p)))));
@@ -1058,17 +1085,21 @@ function appstore(ctx) {
       if (OS.apps.has('store:' + entry.name)) throw new Error(entry.name + ' is already installed. Uninstall it first.');
       if (await UI.confirm(`Install “${entry.name}”?`, 'Sideloaded code runs with full access to this web OS. Only install folders you trust.', 'Install')) { await OS.store.install(entry); render(); }
     }))),
-    content(OS.online() ? null : h('p', { class: 'muted', style: 'padding:0 6px 10px' }, 'Offline: installing is paused.'),
-      remoteInfo ? h('p', { class: 'muted', style: 'padding:0 6px 10px' }, remoteInfo, ' ', h('button', { class: 'btn text', style: 'padding:2px 6px', onclick: () => loadRemote(true) }, 'Refresh')) : null,
-      h('input', { class: 'search', type: 'search', placeholder: 'Search apps by name or keyword', 'aria-label': 'Search the store', value: query, style: 'margin-bottom:10px', oninput: e => { query = e.target.value; paint(); } }),
-      h('div', { class: 'chips', style: 'margin-bottom:10px' }, ['All', ...(remote.length ? ['GitHub'] : []), ...Object.keys(CATEGORIES), 'Other'].filter(c => c === 'All' || c === cat || c === 'GitHub' || entries().some(x => categoriesOf(x).includes(c))).map(c => h('button', { class: 'chip' + (c === cat ? ' on' : ''), onclick: () => { cat = c; render(); } }, c))),
-      results));
+    h('div', { class: 'storehead' }, OS.online() ? null : h('p', { class: 'muted' }, 'Offline: installing is paused.'),
+      h('div', { class: 'chips' }, h('button', { class: 'btn tonal', disabled: !!updAll, onclick: checkUpdates }, 'Check for updates'),
+        updatable().length ? h('button', { class: 'btn', disabled: !!updAll, onclick: updateAll }, `Update all (${updatable().length})`) : null,
+        updateMsg ? h('small', { class: 'muted' }, updateMsg) : null),
+      updAll ? progressNode() : null,
+      remoteInfo ? h('p', { class: 'muted' }, remoteInfo, ' ', h('button', { class: 'btn text', style: 'padding:2px 6px', onclick: () => loadRemote(true) }, 'Refresh')) : null,
+      h('input', { class: 'search', type: 'search', placeholder: 'Search apps by name or keyword', 'aria-label': 'Search the store', value: query, oninput: e => { query = e.target.value; paint(); } }),
+      h('div', { class: 'chips nowrap' }, ['All', ...(remote.length ? ['GitHub'] : []), ...Object.keys(CATEGORIES), 'Other'].filter(c => c === 'All' || c === cat || c === 'GitHub' || entries().some(x => categoriesOf(x).includes(c))).map(c => h('button', { class: 'chip' + (c === cat ? ' on' : ''), onclick: () => { cat = c; render(); } }, c))),
+      ), content(results));
     paint();
   }
   const results = h('div');
   function paint() {
     const found = entries().filter(matches);
-    results.replaceChildren(found.length ? list(found.map(x => row(art(x), shown(x), (x.source === 'github' ? 'GitHub · ' : '') + categoriesOf(x).join(' · '), () => { detail = x.name; render(); }, buttons(x)))) : h('div', { class: 'empty' }, 'No apps match'));
+    results.replaceChildren(found.length ? list(found.map(x => row(art(x), shown(x), busy === x.name ? progressNode() : (x.source === 'github' ? 'GitHub · ' : '') + categoriesOf(x).join(' · '), () => { detail = x.name; render(); }, buttons(x)))) : h('div', { class: 'empty' }, 'No apps match'));
   }
   ctx.onCleanup(OS.on('apps', () => render()));
   ctx.onCleanup(OS.on('settings', k => { if (k === 'wifi' || k === 'airplane') render(); }));

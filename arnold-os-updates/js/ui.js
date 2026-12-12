@@ -817,9 +817,9 @@ function powerMenu() {
   UI.menu('Power', [
     ['Screen off', 'moon', () => screenOff()],
     ['Lock', 'lock', () => lock()],
-    ['Restart', 'flip', async () => { OS.flush(); if (OS.host.system) await UI.guard(() => OS.host.call('/api/power', { action: 'reboot' })); else location.reload(); }],
+    ['Restart', 'flip', async () => { OS.flush(); if (OS.beforePower) await OS.beforePower(); if (OS.host.system) await UI.guard(() => OS.host.call('/api/power', { action: 'reboot' })); else location.reload(); }],
     ['Shut down', 'power', async () => {
-      if (OS.host.system) { if (await UI.confirm('Shut down this computer?', '', 'Shut down')) { OS.flush(); await UI.guard(() => OS.host.call('/api/power', { action: 'poweroff' })); } return; }
+      if (OS.host.system) { if (await UI.confirm('Shut down this computer?', '', 'Shut down')) { OS.flush(); if (OS.beforePower) await OS.beforePower(); await UI.guard(() => OS.host.call('/api/power', { action: 'poweroff' })); } return; }
       [...OS.tasks].forEach(t => OS.kill(t.id));
       lock(); OS.flush();
       device.append(h('div', { class: 'off' }, h('button', { class: 'ib', 'aria-label': 'Power on', onclick: () => location.reload() }, icon('power'))));

@@ -23,6 +23,7 @@ const DEFAULTS = {
   lock: null, home: ['settings', 'clock', 'calculator', 'notes'], dock: ['files', 'gallery', 'camera', 'appstore'],
   installed: {}, perms: {}, appData: {}, notifications: [], seeded: false
 };
+OS.fresh = !LS.get('a12:state');   /* nothing saved in this browser yet */
 let saved = {};
 try { saved = JSON.parse(LS.get('a12:state') || '{}'); } catch (e) { saved = {}; }
 const state = OS.state = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
