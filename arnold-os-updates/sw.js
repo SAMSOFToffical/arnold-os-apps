@@ -1,5 +1,5 @@
 /* Offline support: use the network when it is there, the saved copy when it is not. */
-const CACHE = 'arnold-os-v6';
+const CACHE = 'arnold-os-v7';
 const CORE = ['./', 'index.html', 'css/system.css', 'js/kernel.js', 'js/ui.js', 'js/system-apps.js', 'js/more-apps.js', 'js/system-extra.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'appstore/manifest.json'];
 self.addEventListener('install', e => e.waitUntil((async () => {
   const cache = await caches.open(CACHE);

@@ -99,7 +99,7 @@ function settings(ctx) {
   const env = { go, render: () => render(), row, list, switchRow, choices, root };
   const pages = {
     main: () => ['Settings', [list(
-      row('wifi', 'Network & internet', state.airplane ? 'Airplane mode' : state.wifi ? 'Wi-Fi connected' : 'Wi-Fi off', () => go('network')),
+      row('wifi', 'Network & internet', OS.host.system && OS.netLabel ? (state.wifi && !state.airplane ? (OS.netLabel() === 'Not connected' ? 'Wi-Fi on, not connected' : 'Connected to ' + OS.netLabel()) : OS.netLabel()) : state.airplane ? 'Airplane mode' : state.wifi ? 'Wi-Fi connected' : 'Wi-Fi off', () => go('network')),
       row('palette', 'Wallpaper & style', 'Colors, dark theme, home layout', () => go('style')),
       row('lock', 'Security', state.lock ? `Screen lock: ${state.lock.type}` : 'Screen lock: swipe', () => go('security')),
       row('display', 'Display', 'Brightness, font size, timeout', () => go('display')),
@@ -109,7 +109,7 @@ function settings(ctx) {
       row('apps', 'Apps', `${OS.apps.size} installed`, () => go('apps')),
       row('info', 'System', OS.build.name, () => go('system')))]],
     network: () => ['Network & internet', [list(
-      switchRow('wifi', 'Wi-Fi', OS.host.system ? ((OS.host.info?.ssid ? 'Connected to ' + OS.host.info.ssid : 'Real Wi-Fi radio of this computer')) : 'Simulated here. On the Arnold OS USB this is the real radio.', 'wifi'),
+      switchRow('wifi', 'Wi-Fi', OS.host.system ? ((OS.host.info?.ssid ? 'Connected to ' + OS.host.info.ssid : state.wifi ? 'On, not connected' : 'Off')) : 'Simulated here. On the Arnold OS USB this is the real radio.', 'wifi'),
       switchRow('bt', 'Bluetooth', OS.host.system ? 'Real Bluetooth radio' : 'Simulated here', 'bluetooth'),
       switchRow('plane', 'Airplane mode', 'Turns off Wi-Fi and Bluetooth', 'airplane', UI.setAirplane)),
       OS.host.system ? list(row('wifi', 'Wi-Fi networks', 'Scan and connect this computer', () => wifiPicker())) : null,

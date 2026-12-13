@@ -45,7 +45,14 @@ OS.on('settings', k => {
 /* kernel.js may learn about the host before this file loads, so also run once if it already knows */
 const onHost = fn => { if (OS.host.known) setTimeout(fn, 0); else { const off = OS.on('settings', k => { if (k === 'host') { off(); fn(); } }); } };
 onHost(() => { if (OS.host.system) { pull(); hostSet('screen_timeout', state.timeout); } });
-setInterval(pull, 30000);
+setInterval(pull, 10000);
+/* what the network is really doing, for the quick settings tile and Settings */
+OS.netLabel = () => {
+  if (state.airplane) return 'Airplane mode';
+  const i = OS.host.info;
+  if (OS.host.system && i) { if (!state.wifi) return i.ethernet ? 'Ethernet' : 'Off'; return i.ssid || (i.ethernet ? 'Ethernet' : 'Not connected'); }
+  return state.wifi ? 'WebNet' : 'Off';
+};
 
 /* ---------- live weather (Open-Meteo, no account needed) ---------- */
 const SKY = c => c === 0 ? 'Clear' : c <= 2 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c <= 48 ? 'Fog' : c <= 57 ? 'Drizzle' : c <= 67 ? 'Rain' : c <= 77 ? 'Snow' : c <= 82 ? 'Showers' : c <= 86 ? 'Snow showers' : 'Thunderstorm';
@@ -403,7 +410,7 @@ onHost(async () => {
   OS.flush = () => { flush0(); clearTimeout(snapTimer); snapTimer = setTimeout(() => saveSnapshot(false), 3000); };   /* back up soon after every change */
   setTimeout(() => saveSnapshot(true), 5000);
   setInterval(() => saveSnapshot(false), 20000);
-  setInterval(() => saveSnapshot(true), 10 * 60000);
+  setInterval(() => { OS.flush(); saveSnapshot(true); }, 3 * 60000);   /* full autosave every 3 minutes (also runs at shutdown) */
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveSnapshot(false); });
   loadPersist().then(st => {
     if (st && st.live && !st.persistent && OS.host.system) OS.notify({ appId: 'settings', title: 'Your data is not being saved', text: 'Open Settings, then Saving your data, and tap Set up saving. Without it, everything is lost when you shut down.' });
@@ -630,4 +637,16 @@ if (virtual) {
   const original = virtual.mount;
   virtual.mount = ctx => (OS.host.system && OS.host.term ? realTerminal(ctx) : original(ctx));
 }
+})();
+
+/* ---------- no browser password manager / autofill pop-ups ---------- */
+(() => {
+  const quiet = el => {
+    if (!el.matches || !el.matches('input,textarea,form')) return;
+    el.setAttribute('autocomplete', el.type === 'password' ? 'new-password' : 'off');
+    el.setAttribute('data-lpignore', 'true'); el.setAttribute('data-1p-ignore', 'true'); el.setAttribute('data-form-type', 'other');
+  };
+  const sweep = root => { if (root.nodeType !== 1) return; quiet(root); root.querySelectorAll && root.querySelectorAll('input,textarea,form').forEach(quiet); };
+  sweep(document.documentElement);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(sweep))).observe(document.documentElement, { childList: true, subtree: true });
 })();

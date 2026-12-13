@@ -731,7 +731,7 @@ function renderShade() {
     h('div', { class: 'row' }, h('div', { style: 'flex:1' }, h('div', { style: 'font-size:2em' }, fmtTime(new Date())), fmtDate(new Date())),
       iconBtn('gear', 'Settings', () => OS.launch('settings')), iconBtn('lock', 'Lock', () => lock()), iconBtn('power', 'Power menu', () => powerMenu())),
     h('div', { class: 'tiles' },
-      tile('wifi', 'Wi-Fi', state.wifi, state.wifi ? 'WebNet' : 'Off', () => OS.set('wifi', !state.wifi)),
+      tile('wifi', 'Wi-Fi', state.wifi, OS.netLabel ? OS.netLabel() : (state.wifi ? 'WebNet' : 'Off'), () => OS.set('wifi', !state.wifi)),
       tile('bt', 'Bluetooth', state.bluetooth, onoff(state.bluetooth), () => OS.set('bluetooth', !state.bluetooth)),
       tile('moon', 'Dark theme', state.dark, onoff(state.dark), () => OS.set('dark', !state.dark)),
       tile('dnd', 'Do Not Disturb', state.dnd, onoff(state.dnd), () => OS.set('dnd', !state.dnd)),

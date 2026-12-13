@@ -590,7 +590,11 @@ def sys_info():
     if ok:
         info["wifi"] = out.strip() == "enabled"
         ok2, ssid = run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"])
-        info["ssid"] = next((l.split(":", 1)[1] for l in ssid.splitlines() if l.startswith("yes:")), "") if ok2 else ""
+        info["ssid"] = next((l.split(":", 1)[1].replace("\\:", ":") for l in ssid.splitlines() if l.startswith("yes:")), "") if ok2 else ""
+        okd, devs = run(["nmcli", "-t", "-f", "TYPE,STATE", "dev"])
+        info["ethernet"] = bool(okd and any(l.startswith("ethernet:connected") for l in devs.splitlines()))
+        if not info["wifi"]:
+            info["ssid"] = ""
     ok, out = run(["rfkill", "-J", "list"])
     if ok:
         try:
