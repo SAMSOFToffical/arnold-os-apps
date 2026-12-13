@@ -1,0 +1,19 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Simon Says</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;background:#12131c;color:#eef;font-family:system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#hud{display:flex;gap:18px;align-items:center;font-weight:600}#hud b{color:#2dd4bf}
+button.b{background:#2dd4bf;color:#111;border:0;border-radius:20px;padding:8px 20px;font:700 15px system-ui;cursor:pointer}
+canvas{background:#1b1d2b;border-radius:14px;max-width:96vw;max-height:78vh;touch-action:none}
+.msg{opacity:.7;font-size:13px}
+</style></head><body>
+<div id=hud>Round <b id=r>0</b> Best <b id=hb>0</b><button class=b onclick=start()>Start</button></div><div id=grid></div><div class=msg id=w>Repeat the pattern</div><style>#grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(80vw,54vh,320px)}.k{aspect-ratio:1;border-radius:24px;opacity:.45;cursor:pointer;transition:.1s}.k.l{opacity:1;transform:scale(1.04)}</style>
+<script>
+
+const C=['#f87171','#4ade80','#38bdf8','#fbbf24'],F=[262,330,392,523];let q=[],i=0,lock=1,best=+localStorage.sm||0,ac;hb.textContent=best;const ks=C.map((c,n)=>{const k=document.createElement('div');k.className='k';k.style.background=c;k.onpointerdown=()=>press(n);grid.appendChild(k);return k});
+function beep(n,d=300){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=F[n];o.connect(g);g.connect(ac.destination);g.gain.setValueAtTime(.15,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d/1000);o.start();o.stop(ac.currentTime+d/1000)}catch(e){}ks[n].classList.add('l');setTimeout(()=>ks[n].classList.remove('l'),d*.8)}
+async function play(){lock=1;w.textContent='Watch...';await new Promise(r=>setTimeout(r,600));for(const n of q){beep(n);await new Promise(r=>setTimeout(r,550))}lock=0;i=0;w.textContent='Your turn'}
+function start(){q=[Math.random()*4|0];r.textContent=1;play()}
+function press(n){if(lock)return;beep(n,200);if(n!=q[i]){lock=1;w.textContent='Wrong! You reached round '+q.length;if(q.length>best){best=q.length;localStorage.sm=best;hb.textContent=best}return}i++;if(i==q.length){q.push(Math.random()*4|0);r.textContent=q.length;play()}}
+</script></body></html>

@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Brick Breaker</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;background:#12131c;color:#eef;font-family:system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#hud{display:flex;gap:18px;align-items:center;font-weight:600}#hud b{color:#fb923c}
+button.b{background:#fb923c;color:#111;border:0;border-radius:20px;padding:8px 20px;font:700 15px system-ui;cursor:pointer}
+canvas{background:#1b1d2b;border-radius:14px;max-width:96vw;max-height:78vh;touch-action:none}
+.msg{opacity:.7;font-size:13px}
+</style></head><body>
+<div id=hud>Score <b id=s>0</b> Lives <b id=l>3</b><button class=b onclick=reset()>Restart</button></div><canvas id=c width=400 height=480></canvas><div class=msg>Mouse / touch / arrow keys to move the paddle</div>
+<script>
+
+const c=document.getElementById('c'),x=c.getContext('2d');let px,bx,by,vx,vy,br,sc,lv,st,keys={};
+function reset(){px=160;br=[];for(let r=0;r<6;r++)for(let i=0;i<8;i++)br.push({x:i*50+3,y:r*22+40,a:1,c:['#f87171','#fb923c','#fbbf24','#4ade80','#38bdf8','#c084fc'][r]});sc=0;lv=3;s.textContent=0;l.textContent=3;serve()}
+function serve(){bx=200;by=400;vx=3*(Math.random()<.5?-1:1);vy=-4;st=0}
+function move(cx){const r=c.getBoundingClientRect();px=Math.max(0,Math.min(320,(cx-r.left)/r.width*400-40))}
+c.addEventListener('pointermove',e=>move(e.clientX));c.addEventListener('pointerdown',e=>{move(e.clientX);st=1});
+addEventListener('keydown',e=>{keys[e.key]=1;if(e.key==' ')st=1});addEventListener('keyup',e=>keys[e.key]=0);
+function loop(){if(keys.ArrowLeft)px=Math.max(0,px-7);if(keys.ArrowRight)px=Math.min(320,px+7);
+if(st){bx+=vx;by+=vy;if(bx<6||bx>394)vx=-vx;if(by<6)vy=-vy;
+if(by>452&&by<466&&bx>px&&bx<px+80&&vy>0){vy=-Math.abs(vy);vx=(bx-px-40)/10}
+br.forEach(b=>{if(b.a&&bx>b.x&&bx<b.x+44&&by>b.y&&by<b.y+18){b.a=0;vy=-vy;sc+=10;s.textContent=sc}});
+if(by>490){lv--;l.textContent=lv;if(lv<=0){reset()}else serve()}
+if(br.every(b=>!b.a)){const k=sc;reset();sc=k;s.textContent=sc;vy=-5}}
+else if(!st&&by==400){}
+x.fillStyle='#1b1d2b';x.fillRect(0,0,400,480);br.forEach(b=>{if(b.a){x.fillStyle=b.c;x.beginPath();x.roundRect(b.x,b.y,44,18,4);x.fill()}});
+x.fillStyle='#fff';x.beginPath();x.roundRect(px,458,80,10,5);x.fill();x.beginPath();x.arc(bx,by,6,0,7);x.fill();
+if(!st){x.font='18px system-ui';x.textAlign='center';x.fillText('Tap or press Space to launch',200,300)}
+requestAnimationFrame(loop)}
+reset();loop();
+</script></body></html>

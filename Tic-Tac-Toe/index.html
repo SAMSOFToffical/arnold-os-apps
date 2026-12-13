@@ -1,0 +1,22 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Tic-Tac-Toe</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;background:#12131c;color:#eef;font-family:system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#hud{display:flex;gap:18px;align-items:center;font-weight:600}#hud b{color:#38bdf8}
+button.b{background:#38bdf8;color:#111;border:0;border-radius:20px;padding:8px 20px;font:700 15px system-ui;cursor:pointer}
+canvas{background:#1b1d2b;border-radius:14px;max-width:96vw;max-height:78vh;touch-action:none}
+.msg{opacity:.7;font-size:13px}
+</style></head><body>
+<div id=hud>You <b id=a>0</b> Draw <b id=dr>0</b> CPU <b id=cp>0</b><button class=b onclick=reset()>New round</button></div><div id=grid></div><div class=msg id=w>You are X</div><style>#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(80vw,55vh,330px)}.k{aspect-ratio:1;background:#2a2d40;border-radius:14px;font-size:min(16vw,10vh,70px);font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer}</style>
+<script>
+
+let b,over,sc=[0,0,0];const L=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function win(b){for(const l of L)if(b[l[0]]&&b[l[0]]==b[l[1]]&&b[l[1]]==b[l[2]])return b[l[0]];return b.includes('')?0:'D'}
+function mm(b,p){const r=win(b);if(r)return r=='O'?1:r=='X'?-1:0;let best=p=='O'?-9:9;for(let i=0;i<9;i++)if(!b[i]){b[i]=p;const v=mm(b,p=='O'?'X':'O');b[i]='';best=p=='O'?Math.max(best,v):Math.min(best,v)}return best}
+function reset(){b=Array(9).fill('');over=0;w.textContent='You are X';draw()}
+function draw(){grid.innerHTML='';b.forEach((v,i)=>{const k=document.createElement('div');k.className='k';k.textContent=v;k.style.color=v=='X'?'#38bdf8':'#f472b6';k.onclick=()=>play(i);grid.appendChild(k)});a.textContent=sc[0];dr.textContent=sc[1];cp.textContent=sc[2]}
+function end(){const r=win(b);if(!r)return 0;over=1;if(r=='X'){sc[0]++;w.textContent='You win!'}else if(r=='O'){sc[2]++;w.textContent='CPU wins'}else{sc[1]++;w.textContent='Draw'}draw();return 1}
+function play(i){if(over||b[i])return;b[i]='X';if(end())return;let bi=-1,bv=-9;for(let j=0;j<9;j++)if(!b[j]){b[j]='O';const v=mm(b,'X')+Math.random()*.1;b[j]='';if(v>bv){bv=v;bi=j}}b[bi]='O';if(!end())draw()}
+reset();
+</script></body></html>
