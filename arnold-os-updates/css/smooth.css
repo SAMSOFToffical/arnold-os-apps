@@ -1,0 +1,62 @@
+/* Arnold OS smoothness layer: one easing curve, finger-following gestures, enter/exit animations */
+:root{--ease:cubic-bezier(.22,.8,.24,1);--ease-in:cubic-bezier(.4,0,.9,.5);--spring:cubic-bezier(.2,.9,.25,1.04)}
+#device{-webkit-font-smoothing:antialiased}
+/* home pages */
+.track{transition:transform .42s var(--spring);will-change:transform}
+.dots button::after{transition:width .25s var(--ease),background .25s}
+/* drawer, shade, any sliding panel */
+.panel{transition:transform .38s var(--ease),visibility .38s;will-change:transform}
+.panel.drag{transition:none}
+#drawer,#shade{box-shadow:0 0 40px #0000}.panel.open{box-shadow:0 0 40px #0006}
+#home{transition:filter .3s,transform .38s var(--ease)}
+.drawer-open #home{transform:scale(.97);filter:brightness(.85)}
+/* lock screen: follows the finger, flies away on unlock, drops in on lock */
+#lock{transition:transform .38s var(--ease),opacity .3s;will-change:transform,opacity}
+#lock.open:not(.leaving){animation:lockin .4s var(--ease)}
+#lock.leaving{transform:translateY(-105%)!important;opacity:0!important;pointer-events:none;transition:transform .36s var(--ease-in),opacity .34s .04s linear!important}
+@keyframes lockin{from{transform:translateY(-6%);opacity:0}}
+#device.unlocking #home,#device.unlocking #windows{animation:unl .5s var(--ease)}
+@keyframes unl{from{transform:scale(.94);opacity:.6}}
+#lock .pad button,#lock .dots{transition:transform .12s,background .15s}
+#lock .pad button:active{transform:scale(.9)}
+/* apps open from the icon you tapped and shrink back when you go home */
+#windows{--ox:50%;--oy:50%}
+.app-window{transform-origin:var(--ox) var(--oy);animation:appopen .4s var(--ease);will-change:transform,opacity;backface-visibility:hidden}
+.app-window.closing{animation:appclose .24s var(--ease-in) forwards;pointer-events:none}
+@keyframes appopen{from{transform:scale(.3);opacity:0;border-radius:32px}55%{opacity:1}to{transform:none;border-radius:0}}
+@keyframes appclose{to{transform:scale(.3);opacity:0;border-radius:32px}}
+/* dialogs, menus, sheets, toasts */
+#overlays .scrim{animation:fade .22s linear;transition:opacity .2s}
+#overlays .scrim.out{opacity:0;pointer-events:none}
+#overlays .scrim .dialog{animation:dlg .34s var(--spring);transition:transform .2s var(--ease-in),opacity .2s}
+#overlays .scrim.out .dialog{transform:scale(.92);opacity:0}
+#overlays .scrim.sheet .dialog{animation:sheet .38s var(--ease)}
+#overlays .scrim.sheet.out .dialog{transform:translateY(40%)}
+@keyframes fade{from{opacity:0}}
+@keyframes dlg{from{transform:scale(.88) translateY(12px);opacity:0}}
+@keyframes sheet{from{transform:translateY(60%);opacity:.4}}
+.toast{animation:toast .38s var(--spring)}
+@keyframes toast{from{transform:translateY(24px) scale(.9);opacity:0}}
+#headsup .notif{animation:heads .4s var(--spring)}
+@keyframes heads{from{transform:translateY(-60px);opacity:0}}
+/* recents and notifications */
+#recents.open{animation:fade .25s linear}
+#recents.open .card{animation:cardin .45s var(--spring) backwards}
+#recents.open .card:nth-last-child(2){animation-delay:.04s}#recents.open .card:nth-last-child(3){animation-delay:.08s}#recents.open .card:nth-last-child(4){animation-delay:.12s}
+@keyframes cardin{from{transform:translateY(60px) scale(.9);opacity:0}}
+.card,.notif{transition:transform .28s var(--ease),opacity .25s}
+.gesturing .card,.gesturing .notif,.gesturing .track,.gesturing #lock{transition:none}
+/* touch feedback and state changes */
+.app-icon .art{transition:transform .16s var(--ease),box-shadow .2s}
+.app-icon:active .art{transform:scale(.88)}
+.app-icon{transition:transform .2s var(--ease),opacity .2s}
+.btn,.tile,.ib,#navbar button,.item,.row,button{transition:background-color .2s,color .2s,transform .14s var(--ease),opacity .2s,box-shadow .2s}
+.btn:active,.tile:active,.ib:active,#navbar button:active{transform:scale(.94)}
+.item:active,.row:active{transform:scale(.985)}
+.switch,.switch::after{transition:background-color .22s,transform .25s var(--spring),left .25s var(--spring)}
+.progress i{transition:width .45s var(--ease)}
+input[type=range]{transition:filter .2s}
+/* content inside apps fades in when a page changes, scrolling is smooth */
+.app-window .scroll,.app-window .content,#drawer .scroll{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+/* people who prefer less motion get instant changes */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}

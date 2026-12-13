@@ -118,7 +118,7 @@ function modal(build, sheet) {
     const close = value => {
       const i = stack.indexOf(close);
       if (i < 0) return;
-      stack.splice(i, 1); scrim.remove(); resolve(value === undefined ? null : value);
+      stack.splice(i, 1); scrim.classList.add('out'); setTimeout(() => scrim.remove(), 200); resolve(value === undefined ? null : value);
     };
     stack.push(close);
     scrim.append(h('div', { class: 'dialog', role: 'dialog' }, build(close)));
@@ -379,8 +379,8 @@ function widgetElement(w) {
   let timer = 0, held = false;
   drag(el, {
     start: e => { held = false; pointerType = e.pointerType; e.stopPropagation(); timer = setTimeout(() => { held = true; if (!stack.length) widgetMenu(w.id); }, 500); },
-    move: () => clearTimeout(timer),
-    end: (dx, dy) => { clearTimeout(timer); if (held) eatClick(); else swipeHome(dx, dy); }
+    move: (dx, dy) => { clearTimeout(timer); if (!held) follow(dx, dy); },
+    end: (dx, dy, e, ms) => { clearTimeout(timer); if (held) eatClick(); else swipeHome(dx, dy, ms); }
   });
   paintWidget(el);
   return el;
@@ -488,10 +488,36 @@ function pageMenu() {
     ['Wallpaper & style', 'palette', () => OS.launch('settings', { page: 'style' })]
   ]);
 }
-function swipeHome(dx, dy) {
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) showPage(page + (dx < 0 ? 1 : -1));
-  else if (dy < -60) openDrawer();
-  else if (dy > 80) openShade();
+/* the page / drawer / shade follow the finger while it moves, then settle with a spring-like ease */
+let followMode = '';
+function follow(dx, dy) {
+  if (UI.isBlocked && UI.isBlocked()) return;
+  const track = $('home').querySelector('.track'), d = $('drawer');
+  if (!followMode) { if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) followMode = 'x'; else if (dy < -10 && Math.abs(dy) > Math.abs(dx)) followMode = 'up'; else if (dy > 10 && Math.abs(dy) > Math.abs(dx)) followMode = 'down'; else return; }
+  if (followMode === 'x' && track) {
+    const atEdge = (page === 0 && dx > 0) || (page === view.length - 1 && dx < 0);
+    track.style.transition = 'none';
+    track.style.transform = `translateX(calc(${-100 * page}% + ${atEdge ? dx * .3 : dx}px))`;
+  } else if (followMode === 'up' && !OS.current) {
+    d.classList.add('drag'); d.style.transform = `translateY(${Math.max(0, device.clientHeight + dy)}px)`;
+  } else if (followMode === 'down' && !OS.current) {
+    if (!shade.classList.contains('drag')) { renderShade(); shade.classList.add('drag'); }
+    shade.style.transform = `translateY(${Math.min(0, dy * 1.6 - device.clientHeight)}px)`;
+  }
+}
+function settleFollow() {
+  const track = $('home').querySelector('.track');
+  if (followMode === 'x' && track) { track.style.transition = ''; showPage(page); }
+  followMode = '';
+}
+function swipeHome(dx, dy, ms) {
+  const mode = followMode, flick = ms < 260;
+  const horiz = Math.abs(dx) > Math.abs(dy);
+  settleFollow();
+  if (horiz && (Math.abs(dx) > 50 || (flick && Math.abs(dx) > 22))) showPage(page + (dx < 0 ? 1 : -1));
+  else if (!horiz && (dy < -60 || (flick && dy < -28))) openDrawer();
+  else if (!horiz && (dy > 80 || (flick && dy > 36))) openShade();
+  else { panel($('drawer'), isOpen($('drawer'))); if (!isOpen(shade)) panel(shade, false); }
 }
 function appMenu(id) {
   const app = OS.apps.get(id), onHome = onAnyPage(id) || state.dock.includes(id);
@@ -677,8 +703,8 @@ drag($('home'), {
     holdTimer = setTimeout(() => { eatClickOnRelease = true; if (!stack.length) pageMenu(); }, 550);
     addEventListener('pointerup', () => { clearTimeout(holdTimer); if (eatClickOnRelease) { eatClickOnRelease = false; eatClick(); } }, { once: true });
   },
-  move: () => clearTimeout(holdTimer),
-  end: (dx, dy) => { clearTimeout(holdTimer); swipeHome(dx, dy); }
+  move: (dx, dy) => { clearTimeout(holdTimer); follow(dx, dy); },
+  end: (dx, dy, e, ms) => { clearTimeout(holdTimer); swipeHome(dx, dy, ms); }
 });
 let eatClickOnRelease = false, wheelAt = 0;
 $('home').addEventListener('wheel', e => {
@@ -709,7 +735,7 @@ function notifCard(n, onOpen) {
   drag(card, {
     start: e => { e.stopPropagation(); },
     move: dx => { card.style.transform = `translateX(${dx}px)`; },
-    end: dx => { card.style.transform = ''; if (Math.abs(dx) > 110) OS.dismiss(n.id); }
+    end: dx => { if (Math.abs(dx) > 110) { card.style.transform = `translateX(${dx > 0 ? 480 : -480}px)`; card.style.opacity = 0; setTimeout(() => OS.dismiss(n.id), 200); } else card.style.transform = ''; }
   });
   return card;
 }
@@ -755,7 +781,7 @@ drag($('statusbar'), {
 /* ---------- lock screen and screen timeout ---------- */
 const lockEl = $('lock');
 let attempts = 0, blockedUntil = 0, entry = '', authShown = false;
-const isLocked = () => lockEl.classList.contains('open');
+const isLocked = () => lockEl.classList.contains('open') && !lockEl.classList.contains('leaving');
 UI.isLocked = isLocked;
 UI.hash = (text, salt) => {
   let a = 0x811c9dc5, b = 0x1000193;
@@ -765,7 +791,9 @@ UI.hash = (text, salt) => {
 };
 UI.checkSecret = text => !!state.lock && UI.hash(text, state.lock.salt) === state.lock.hash;
 function unlock() {
-  lockEl.classList.remove('open'); device.classList.remove('locked'); entry = ''; authShown = false; attempts = 0;
+  if (lockEl.classList.contains('leaving')) return;
+  lockEl.classList.add('leaving'); device.classList.remove('locked'); device.classList.add('unlocking'); entry = ''; authShown = false; attempts = 0;
+  setTimeout(() => { lockEl.classList.remove('open', 'leaving'); lockEl.style.transform = lockEl.style.opacity = ''; device.classList.remove('unlocking'); }, 380);
   if (OS.current) OS.tasks.find(t => t.id === OS.current)?.instance?.resume?.();
 }
 function tryUnlock(secret) {
@@ -776,7 +804,7 @@ function tryUnlock(secret) {
   if (++attempts >= 5) { attempts = 0; blockedUntil = Date.now() + 30000; return renderLock('Too many attempts. Wait 30s'); }
   renderLock(state.lock.type === 'pin' ? 'Wrong PIN' : 'Wrong password');
 }
-function swipeUnlock() { if (!state.lock) return unlock(); authShown = true; entry = ''; renderLock(); }
+function swipeUnlock() { if (!state.lock) return unlock(); lockEl.style.transform = lockEl.style.opacity = ''; authShown = true; entry = ''; renderLock(); }
 function press(k) {
   if (k === 'del') entry = entry.slice(0, -1);
   else if (k === 'ok') return tryUnlock(entry);
@@ -809,6 +837,7 @@ function lock() {
   closePanels();
   OS.pauseCurrent();
   authShown = false; entry = '';
+  lockEl.classList.remove('leaving'); lockEl.style.transform = lockEl.style.opacity = '';
   lockEl.classList.add('open'); device.classList.add('locked');
   renderLock();
 }
@@ -828,7 +857,14 @@ function powerMenu() {
 }
 function screenOff() { lock(); $('screenoff').style.display = 'block'; }
 $('screenoff').addEventListener('click', () => { $('screenoff').style.display = 'none'; lastInput = Date.now(); });
-drag(lockEl, { end: (dx, dy) => { if (!authShown && dy < -70) swipeUnlock(); } });
+drag(lockEl, {
+  move: (dx, dy) => { if (authShown || lockEl.classList.contains('leaving')) return; const d = Math.min(0, dy); lockEl.style.transition = 'none'; lockEl.style.transform = `translateY(${d}px)`; lockEl.style.opacity = Math.max(.15, 1 + d / 520); },
+  end: (dx, dy, e, ms) => {
+    lockEl.style.transition = '';
+    if (!authShown && (dy < -70 || (dy < -30 && ms < 260))) swipeUnlock();
+    else { lockEl.style.transform = lockEl.style.opacity = ''; }
+  }
+});
 UI.isBlocked = () => isLocked() || stack.length > 0 || isOpen(shade) || $('recents').classList.contains('open');
 let lastInput = Date.now();
 for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(t, () => { lastInput = Date.now(); }, { capture: true, passive: true });
@@ -858,10 +894,10 @@ function renderRecents() {
     const card = h('div', { class: 'card', 'data-task': task.id },
       h('div', { class: 'title' }, appArt(task.id), app.name, iconBtn('x', 'Close ' + app.name, e => { e.stopPropagation(); dismiss(); })), shot);
     card.addEventListener('click', () => OS.launch(task.id));
-    const dismiss = () => { OS.kill(task.id); card.remove(); if (!OS.tasks.length) { closePanels(); OS.home(); } };
+    const dismiss = () => { card.style.transform = 'translateY(-120%)'; card.style.opacity = 0; setTimeout(() => { OS.kill(task.id); card.remove(); if (!OS.tasks.length) { closePanels(); OS.home(); } }, 200); };
     drag(card, {
       move: (dx, dy) => { if (dy < 0) { card.style.transform = `translateY(${dy}px)`; card.style.opacity = 1 + dy / 400; } },
-      end: (dx, dy) => { card.style.transform = card.style.opacity = ''; if (dy < -100) dismiss(); }
+      end: (dx, dy) => { if (dy < -100) dismiss(); else card.style.transform = card.style.opacity = ''; }
     });
     cards.append(card);
     const scale = card.clientWidth / W;

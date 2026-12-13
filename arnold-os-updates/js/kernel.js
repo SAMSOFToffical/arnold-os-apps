@@ -1,6 +1,6 @@
 /* kernel.js - storage, virtual file system, permissions, notifications, audio, app manager */
 'use strict';
-const OS = window.OS = { build: { name: 'Arnold OS', version: '1.2', api: 31, number: 'ARNOLD.261213.001', kernel: '5.10.web', patch: 'December 2026' } };
+const OS = window.OS = { build: { name: 'Arnold OS', version: '1.3', api: 31, number: 'ARNOLD.261213.002', kernel: '5.10.web', patch: 'December 2026' } };
 const ROOT = '/storage/emulated/0';
 OS.ROOT = ROOT;
 
@@ -554,7 +554,7 @@ OS.launch = async (id, args) => {
   }
 };
 OS.show = task => {
-  OS.tasks.forEach(t => { t.el.hidden = t !== task; });
+  OS.tasks.forEach(t => { clearTimeout(t.ct); t.el.classList.remove('closing'); t.el.hidden = t !== task; });
   const was = OS.current;
   OS.current = task.id;
   if (was !== task.id) task.instance?.resume?.();
@@ -566,8 +566,12 @@ OS.pauseCurrent = () => {
 };
 OS.home = () => {
   OS.pauseCurrent();
+  const cur = OS.tasks.find(t => t.id === OS.current);
   OS.current = null;
-  OS.tasks.forEach(t => { t.el.hidden = true; });
+  OS.tasks.forEach(t => {
+    if (t === cur && !t.el.hidden) { t.el.classList.add('closing'); clearTimeout(t.ct); t.ct = setTimeout(() => { t.el.classList.remove('closing'); if (OS.current !== t.id) t.el.hidden = true; }, 230); }
+    else t.el.hidden = true;
+  });
   OS.emit('window');
 };
 OS.kill = id => {

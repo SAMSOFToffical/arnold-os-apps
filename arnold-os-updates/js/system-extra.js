@@ -650,3 +650,16 @@ if (virtual) {
   sweep(document.documentElement);
   new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(sweep))).observe(document.documentElement, { childList: true, subtree: true });
 })();
+
+/* ---------- smooth launch: apps grow out of the icon you tapped ---------- */
+(() => {
+  const win = document.getElementById('windows'), dev = document.getElementById('device');
+  document.addEventListener('pointerdown', e => {
+    const el = e.target.closest && e.target.closest('.app-icon,.item,.card,.tile');
+    if (!el || !win) return;
+    const r = el.getBoundingClientRect(), w = win.getBoundingClientRect();
+    win.style.setProperty('--ox', Math.round(r.left + r.width / 2 - w.left) + 'px');
+    win.style.setProperty('--oy', Math.round(r.top + r.height / 2 - w.top) + 'px');
+  }, true);
+  OS.on('window', () => { if (!OS.current) return; });
+})();
