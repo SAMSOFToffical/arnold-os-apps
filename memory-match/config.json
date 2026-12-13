@@ -1,16 +1,18 @@
 {
   "id": "memory-match",
   "name": "Memory Match",
-  "version": "1.0.0",
-  "category": "Games",
+  "type": "2D",
   "entry": "index.html",
   "icon": "icon.png",
-  "description": "description.txt",
-  "color": "#d946ef",
-  "offline": true,
+  "version": "1.0.0",
   "tags": [
-    "memory",
-    "match",
-    "games"
-  ]
+    "puzzle",
+    "memory"
+  ],
+  "controls": [
+    "Click or tap cards to flip",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
 }

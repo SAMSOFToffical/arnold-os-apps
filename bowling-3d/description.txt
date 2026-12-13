@@ -1,0 +1,7 @@
+Bowling 3D
+
+Roll the ball down the lane and knock down pins over ten frames. Aim with the mouse and pick your power for strikes and spares.
+
+Controls:
+- Drag to aim and release to throw
+- Left / Right to aim, Space to throw

@@ -1,0 +1,7 @@
+Runner 3D
+
+Sprint down an endless 3D track, swapping lanes to dodge barriers and jumping over gaps. Pick up coins and the pace keeps climbing.
+
+Controls:
+- Left / Right or A / D to change lane
+- Up / W / Space to jump

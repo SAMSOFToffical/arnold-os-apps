@@ -1,0 +1,19 @@
+{
+  "id": "breakout",
+  "name": "Breakout",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "arcade",
+    "classic"
+  ],
+  "controls": [
+    "Left / Right or mouse to move",
+    "Space to launch",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "mini-golf-3d",
+  "name": "Mini Golf 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "sports"
+  ],
+  "controls": [
+    "Drag to aim and set power",
+    "Space to hold and charge a putt"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "racer-3d",
+  "name": "Racer 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "racing"
+  ],
+  "controls": [
+    "Left / Right or A / D to steer",
+    "Up / W to accelerate, Down / S to brake"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

@@ -1,0 +1,8 @@
+Tetris
+
+Stack falling tetrominoes into full rows to clear them. The pace rises every level, so plan your stacks before the well fills up.
+
+Controls:
+- Left / Right move, Up rotate
+- Down soft drop, Space hard drop
+- P / Esc pause

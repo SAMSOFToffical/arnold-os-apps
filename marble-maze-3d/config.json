@@ -1,0 +1,20 @@
+{
+  "id": "marble-maze-3d",
+  "name": "Marble Maze 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "puzzle",
+    "physics"
+  ],
+  "controls": [
+    "Arrow keys / WASD or drag to tilt",
+    "P / Esc pause",
+    "M mute"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

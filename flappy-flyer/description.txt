@@ -1,0 +1,7 @@
+Flappy Flyer
+
+Tap to flap through an endless run of pipes. Thread the gaps one by one and see how far you can fly.
+
+Controls:
+- Space / Up / click / tap to flap
+- P / Esc pause

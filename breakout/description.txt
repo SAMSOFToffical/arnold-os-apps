@@ -1,0 +1,8 @@
+Breakout
+
+Bounce the ball off your paddle and smash every brick in the wall. Angle your shots with the paddle edge and watch for power-ups.
+
+Controls:
+- Left / Right or mouse to move
+- Space to launch
+- P / Esc pause

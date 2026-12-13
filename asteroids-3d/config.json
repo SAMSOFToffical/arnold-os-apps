@@ -1,0 +1,18 @@
+{
+  "id": "asteroids-3d",
+  "name": "Asteroids 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "shooter"
+  ],
+  "controls": [
+    "Arrow keys / WASD to thrust and turn",
+    "Space to fire"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

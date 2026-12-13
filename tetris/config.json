@@ -1,0 +1,19 @@
+{
+  "id": "tetris",
+  "name": "Tetris",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "puzzle",
+    "classic"
+  ],
+  "controls": [
+    "Left / Right move, Up rotate",
+    "Down soft drop, Space hard drop",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

@@ -1,0 +1,7 @@
+Racer 3D
+
+Race a sports car along a winding road, weaving between traffic and drifting through corners. Stay fast for as long as you can.
+
+Controls:
+- Left / Right or A / D to steer
+- Up / W to accelerate, Down / S to brake

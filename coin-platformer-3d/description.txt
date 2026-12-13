@@ -1,0 +1,8 @@
+Coin Platformer 3D
+
+Run and jump across floating platforms to collect every coin and reach the exit. Checkpoints keep you going through three levels.
+
+Controls:
+- Arrow keys / WASD to move
+- Space to jump
+- P / Esc pause

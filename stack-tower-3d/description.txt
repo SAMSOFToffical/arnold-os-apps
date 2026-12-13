@@ -1,0 +1,6 @@
+Stack Tower 3D
+
+Drop blocks onto a growing tower, timing each one so it lands on the last. Overhangs get trimmed off, and the tower gets narrower until it collapses.
+
+Controls:
+- Space / click / tap to drop

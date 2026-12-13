@@ -1,0 +1,18 @@
+{
+  "id": "bowling-3d",
+  "name": "Bowling 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "sports"
+  ],
+  "controls": [
+    "Drag to aim and release to throw",
+    "Left / Right to aim, Space to throw"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

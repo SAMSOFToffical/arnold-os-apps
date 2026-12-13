@@ -1,0 +1,8 @@
+Snake 3D
+
+Steer a snake around a 3D arena, eating gems to grow longer. Avoid the walls, the rocks and your own body as the snake speeds up.
+
+Controls:
+- Arrow keys / WASD to steer
+- Drag to orbit the camera
+- P / Esc pause

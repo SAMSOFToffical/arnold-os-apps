@@ -1,0 +1,8 @@
+Whack-a-Mole
+
+Moles pop out of their holes at random, and you have to whack them fast before they vanish. Bombs and golden moles change the score.
+
+Controls:
+- Click or tap the holes
+- Keys 1-9 also hit holes
+- P / Esc pause

@@ -1,0 +1,7 @@
+Asteroids 3D
+
+Fly a ship through a field of tumbling asteroids. Shoot them into smaller pieces and clear every wave without crashing.
+
+Controls:
+- Arrow keys / WASD to thrust and turn
+- Space to fire

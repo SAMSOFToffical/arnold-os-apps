@@ -1,0 +1,8 @@
+Pong
+
+The classic paddle duel. Return the ball past the computer, and push your angle to make it harder to reach.
+
+Controls:
+- Up / Down or W / S to move
+- Mouse or touch also works
+- P / Esc pause

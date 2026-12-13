@@ -1,0 +1,19 @@
+{
+  "id": "space-shooter",
+  "name": "Space Shooter",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "arcade",
+    "shooter"
+  ],
+  "controls": [
+    "Arrow keys / WASD to move",
+    "Space to fire",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

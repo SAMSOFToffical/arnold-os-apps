@@ -1,0 +1,8 @@
+Frogger
+
+Hop your frog across a busy road and a fast river to reach safe lily pads. Time your jumps and fill every home slot to win.
+
+Controls:
+- Arrow keys / WASD to hop
+- Swipe or tap on touch screens
+- P / Esc pause

@@ -1,0 +1,19 @@
+{
+  "id": "coin-platformer-3d",
+  "name": "Coin Platformer 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "platformer"
+  ],
+  "controls": [
+    "Arrow keys / WASD to move",
+    "Space to jump",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

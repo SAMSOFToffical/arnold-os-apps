@@ -1,0 +1,19 @@
+{
+  "id": "snake",
+  "name": "Snake",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "arcade",
+    "classic"
+  ],
+  "controls": [
+    "Arrow keys / WASD to steer",
+    "Swipe on touch screens",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

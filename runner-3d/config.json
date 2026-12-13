@@ -1,0 +1,18 @@
+{
+  "id": "runner-3d",
+  "name": "Runner 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "endless-runner"
+  ],
+  "controls": [
+    "Left / Right or A / D to change lane",
+    "Up / W / Space to jump"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

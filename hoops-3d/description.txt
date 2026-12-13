@@ -1,0 +1,7 @@
+Hoops 3D
+
+Shoot baskets from around the court. Judge the arc and power to bank in as many shots as you can before time runs out.
+
+Controls:
+- Drag back to set power, release to shoot
+- Click or tap to shoot

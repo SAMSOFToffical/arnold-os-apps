@@ -1,0 +1,8 @@
+Bubble Shooter
+
+Aim and fire bubbles at the cluster. Match three or more of the same colour to pop them, and drop anything left floating.
+
+Controls:
+- Mouse or touch to aim
+- Click / tap or Space to fire
+- P / Esc pause

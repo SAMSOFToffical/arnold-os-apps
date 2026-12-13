@@ -1,0 +1,19 @@
+{
+  "id": "snake-3d",
+  "name": "Snake 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "classic"
+  ],
+  "controls": [
+    "Arrow keys / WASD to steer",
+    "Drag to orbit the camera",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

@@ -2,80 +2,242 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Memory Match</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf5ff;font-family:system-ui,sans-serif}
-.card{text-align:center}
-h1{color:#86198f;margin:0 0 8px}
-#info{color:#6b21a8;margin-bottom:14px;min-height:22px}
-.board{display:grid;grid-template-columns:repeat(4,80px);gap:10px}
-.tile{width:80px;height:80px;border:0;border-radius:12px;background:#a855f7;cursor:pointer;font-size:36px;padding:0}
-.tile span{visibility:hidden}
-.tile.open span,.tile.done span{visibility:visible}
-.tile.open{background:#fff;box-shadow:0 2px 8px #0002}
-.tile.done{background:#e9d5ff}
-button.reset{margin-top:18px;padding:10px 22px;border:0;border-radius:10px;background:#86198f;color:#fff;font-size:15px;cursor:pointer}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 20%,#312e81 0%,#1e1b4b 45%,#0b0a22 100%);color:#e0e7ff;font-family:system-ui,"Segoe UI",Arial,sans-serif;user-select:none}
+#hud{position:fixed;top:12px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:10px;z-index:2;flex-wrap:wrap}
+.stat{background:rgba(30,27,75,.75);border:1px solid rgba(165,180,252,.25);border-radius:10px;padding:6px 14px;font-weight:600;font-size:14px;letter-spacing:.5px;text-transform:uppercase}
+.stat b{color:#c7d2fe;font-size:18px;margin-left:8px}
+#mute{background:rgba(30,27,75,.75);border:1px solid rgba(165,180,252,.25);border-radius:10px;padding:6px 12px;color:#e0e7ff;font-size:16px;cursor:pointer}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding-top:60px}
+#board{display:grid;gap:clamp(6px,1.6vw,12px);width:min(94vw,600px);perspective:1200px}
+.card{position:relative;aspect-ratio:3/4;cursor:pointer;outline:none;border-radius:14px}
+.inner{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .45s cubic-bezier(.3,.7,.3,1)}
+.card.flip .inner,.card.matched .inner{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;border-radius:14px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px rgba(0,0,0,.35)}
+.back{background:linear-gradient(145deg,#6366f1,#4338ca 60%,#312e81);border:2px solid rgba(255,255,255,.18);overflow:hidden}
+.back::before{content:"";position:absolute;inset:8px;border-radius:9px;border:2px dashed rgba(199,210,254,.35)}
+.back::after{content:"✦";font-size:clamp(18px,3.5vw,30px);color:rgba(224,231,255,.55)}
+.front{background:linear-gradient(145deg,#fefce8,#fef3c7);transform:rotateY(180deg);font-size:clamp(28px,7vw,52px);border:2px solid #fde68a}
+.card:hover:not(.flip):not(.matched) .back{filter:brightness(1.15)}
+.card.kb .face{outline:3px solid #facc15;outline-offset:3px}
+.card.matched .front{background:linear-gradient(145deg,#bbf7d0,#4ade80);border-color:#86efac;animation:pop .5s ease}
+.card.wrong .inner{animation:shake .4s}
+@keyframes pop{0%{transform:rotateY(180deg) scale(1)}50%{transform:rotateY(180deg) scale(1.12)}100%{transform:rotateY(180deg) scale(1)}}
+@keyframes shake{0%,100%{transform:rotateY(180deg) translateX(0)}25%{transform:rotateY(180deg) translateX(-6px)}75%{transform:rotateY(180deg) translateX(6px)}}
+.spark{position:fixed;width:8px;height:8px;border-radius:50%;pointer-events:none;z-index:3;animation:sp .8s ease-out forwards}
+@keyframes sp{to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
+.conf{position:fixed;top:-20px;width:10px;height:14px;pointer-events:none;z-index:4;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(11,10,34,.8);backdrop-filter:blur(3px);text-align:center;padding:24px;z-index:5}
+#ov.hidden{display:none}
+#ov h1{margin:0;font-size:clamp(36px,8vw,64px);letter-spacing:2px;background:linear-gradient(90deg,#fde047,#f9a8d4,#a5b4fc);-webkit-background-clip:text;background-clip:text;color:transparent}
+#ov p{margin:0;max-width:460px;line-height:1.6;color:#c7d2fe}
+#stars{font-size:38px;letter-spacing:6px;color:#fde047;text-shadow:0 0 18px rgba(250,204,21,.6)}
+#ov button{margin-top:8px;font:inherit;font-weight:800;font-size:18px;padding:12px 36px;border:0;border-radius:999px;background:linear-gradient(180deg,#a5b4fc,#6366f1);color:#1e1b4b;cursor:pointer;box-shadow:0 10px 30px rgba(99,102,241,.5);transition:transform .15s}
+#ov button:hover{transform:translateY(-2px)}
+.hint{font-size:13px;opacity:.6;line-height:1.6}
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>Memory Match</h1>
-  <div id="info">Find all 8 pairs</div>
-  <div class="board" id="board"></div>
-  <button class="reset" id="reset">New game</button>
+<div id="hud">
+  <div class="stat">Level<b id="lv">1/4</b></div>
+  <div class="stat">Moves<b id="mv">0</b></div>
+  <div class="stat">Pairs<b id="pr">0/0</b></div>
+  <div class="stat">Time<b id="tm">0:00</b></div>
+  <div class="stat">Score<b id="sc">0</b></div>
+  <div class="stat">Best<b id="bs">0</b></div>
+  <button id="mute" title="Sound (M)">🔊</button>
+</div>
+<div id="stage"><div id="board"></div></div>
+<div id="ov">
+  <h1 id="tt">MEMORY MATCH</h1>
+  <div id="stars" class="hidden"></div>
+  <p id="mm"></p>
+  <button id="btn">Start</button>
+  <p class="hint">Click or tap cards to flip them · arrow keys + Enter/Space to play by keyboard · R restart · M mute</p>
 </div>
 <script>
-const EMOJI = ['🍎','🍌','🍇','🍓','🍒','🥝','🍉','🍍'];
-const board = document.getElementById('board');
-const info = document.getElementById('info');
-let open = [], lock = false, moves = 0, matched = 0;
+const $ = id => document.getElementById(id);
+const LEVELS = [{c: 4, r: 3}, {c: 4, r: 4}, {c: 5, r: 4}, {c: 6, r: 4}];
+const EMOJI = ['🍎', '🍊', '🍋', '🍇', '🍓', '🍒', '🍑', '🥝', '🍍', '🍄', '🌽', '🥕', '🍉', '🍌', '🥑', '🍆'];
+const board = $('board'), ov = $('ov'), btn = $('btn'), tt = $('tt'), mm = $('mm'), starsEl = $('stars');
+let muted = false, actx = null;
+let best = +(localStorage.getItem('memory-best') || 0);
+let G = null, mode = 'menu', timerId = null, cursor = 0;
 
-function newGame() {
-  board.innerHTML = '';
-  open = []; lock = false; moves = 0; matched = 0;
-  const deck = [...EMOJI, ...EMOJI].sort(() => Math.random() - 0.5);
-  deck.forEach(e => {
-    const t = document.createElement('button');
-    t.className = 'tile';
-    t.dataset.e = e;
-    t.innerHTML = `<span>${e}</span>`;
-    t.onclick = () => flip(t);
-    board.appendChild(t);
-  });
-  info.textContent = 'Find all 8 pairs';
+function tone(f, d = .08, type = 'triangle', v = .05, slide = 0) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d + .02);
+  } catch (e) {}
 }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function fmt(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 
-function flip(t) {
-  if (lock || t.classList.contains('open') || t.classList.contains('done')) return;
-  t.classList.add('open');
-  open.push(t);
-  if (open.length < 2) return;
-
-  moves++;
-  lock = true;
-  const [a, b] = open;
-  if (a.dataset.e === b.dataset.e) {
-    a.classList.replace('open', 'done');
-    b.classList.replace('open', 'done');
-    matched += 2;
-    open = [];
-    lock = false;
-    if (matched === 16) info.textContent = `You won in ${moves} moves!`;
-    else info.textContent = `Moves: ${moves}`;
-  } else {
-    info.textContent = `Moves: ${moves}`;
-    setTimeout(() => {
-      a.classList.remove('open');
-      b.classList.remove('open');
-      open = [];
-      lock = false;
-    }, 800);
+function buildLevel(idx) {
+  const {c, r} = LEVELS[idx];
+  const pairs = c * r / 2;
+  const syms = shuffle([...EMOJI]).slice(0, pairs);
+  const deck = shuffle([...syms, ...syms]);
+  G = {level: idx, cols: c, rows: r, pairs, deck, cards: [], picked: [], matchedPairs: 0, moves: 0,
+       combo: 0, score: G ? G.score : 0, secs: 0, lock: false};
+  board.innerHTML = '';
+  board.style.gridTemplateColumns = `repeat(${c}, 1fr)`;
+  deck.forEach((sym, i) => {
+    const el = document.createElement('div');
+    el.className = 'card'; el.tabIndex = 0;
+    el.innerHTML = `<div class="inner"><div class="face back"></div><div class="face front">${sym}</div></div>`;
+    el.addEventListener('click', () => flip(i));
+    board.appendChild(el);
+    G.cards.push({sym, el, flip: false, matched: false});
+  });
+  cursor = 0; setCursor(0, false);
+  updateHud();
+  clearInterval(timerId);
+  timerId = setInterval(() => { if (mode === 'play') { G.secs++; updateHud(); } }, 1000);
+}
+function updateHud() {
+  $('lv').textContent = (G.level + 1) + '/' + LEVELS.length;
+  $('mv').textContent = G.moves;
+  $('pr').textContent = G.matchedPairs + '/' + G.pairs;
+  $('tm').textContent = fmt(G.secs);
+  $('sc').textContent = G.score;
+  $('bs').textContent = Math.max(best, G.score);
+}
+function flip(i) {
+  if (mode !== 'play' || G.lock) return;
+  const card = G.cards[i];
+  if (card.flip || card.matched) return;
+  card.flip = true; card.el.classList.add('flip');
+  tone(520 + Math.random() * 80, .08, 'triangle', .05);
+  G.picked.push(i);
+  if (G.picked.length === 2) {
+    G.moves++; G.lock = true;
+    const [a, b] = G.picked.map(k => G.cards[k]);
+    if (a.sym === b.sym) {
+      setTimeout(() => {
+        a.matched = b.matched = true;
+        a.el.classList.add('matched'); b.el.classList.add('matched');
+        G.combo++;
+        const gain = 100 + (G.combo - 1) * 25;
+        G.score += gain; G.matchedPairs++;
+        sparks(a.el); sparks(b.el);
+        tone(660, .12, 'triangle', .06, 240); setTimeout(() => tone(990, .15, 'triangle', .06), 90);
+        G.picked = []; G.lock = false; updateHud();
+        if (G.matchedPairs === G.pairs) levelDone();
+      }, 350);
+    } else {
+      G.combo = 0; G.score = Math.max(0, G.score - 5);
+      setTimeout(() => {
+        a.el.classList.add('wrong'); b.el.classList.add('wrong');
+        tone(180, .15, 'sawtooth', .04, -60);
+      }, 80);
+      setTimeout(() => {
+        for (const c of [a, b]) { c.flip = false; c.el.classList.remove('flip', 'wrong'); }
+        G.picked = []; G.lock = false; updateHud();
+      }, 900);
+    }
+    updateHud();
   }
 }
-
-document.getElementById('reset').onclick = newGame;
-newGame();
+function sparks(el) {
+  const r = el.getBoundingClientRect();
+  for (let i = 0; i < 12; i++) {
+    const s = document.createElement('div'); s.className = 'spark';
+    const a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 50;
+    s.style.left = (r.left + r.width / 2) + 'px'; s.style.top = (r.top + r.height / 2) + 'px';
+    s.style.background = ['#fde047', '#f9a8d4', '#86efac', '#a5b4fc'][i % 4];
+    s.style.setProperty('--dx', Math.cos(a) * d + 'px'); s.style.setProperty('--dy', Math.sin(a) * d + 'px');
+    document.body.appendChild(s); setTimeout(() => s.remove(), 850);
+  }
+}
+function confetti() {
+  for (let i = 0; i < 90; i++) {
+    const c = document.createElement('div'); c.className = 'conf';
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = ['#fde047', '#f9a8d4', '#86efac', '#a5b4fc', '#fb923c'][i % 5];
+    c.style.animationDuration = (1.8 + Math.random() * 1.8) + 's';
+    c.style.animationDelay = Math.random() * .5 + 's';
+    document.body.appendChild(c); setTimeout(() => c.remove(), 4000);
+  }
+}
+function levelDone() {
+  mode = 'between';
+  const bonus = Math.max(0, 300 - G.secs * 3);
+  G.score += bonus;
+  if (G.score > best) { best = G.score; localStorage.setItem('memory-best', best); }
+  updateHud();
+  const perfect = G.moves <= G.pairs, good = G.moves <= G.pairs * 1.6;
+  const stars = perfect ? 3 : good ? 2 : 1;
+  confetti(); tone(523, .15); setTimeout(() => tone(659, .15), 140); setTimeout(() => tone(784, .3), 280);
+  setTimeout(() => {
+    clearInterval(timerId);
+    const last = G.level === LEVELS.length - 1;
+    starsEl.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars); starsEl.classList.remove('hidden');
+    if (last) menu('You Win!', `Score <b>${G.score}</b> · Time <b>${fmt(G.secs)}</b> · Moves <b>${G.moves}</b><br>Bonus +${bonus}`, 'Play again', true);
+    else menu('Level Cleared!', `+${bonus} time bonus · Moves <b>${G.moves}</b> · Score <b>${G.score}</b>`, 'Next level', true);
+    mode = 'between';
+    btn.dataset.next = last ? 'restart' : 'next';
+  }, 1400);
+}
+function menu(title, msg, label, showStars) {
+  tt.textContent = title; mm.innerHTML = msg; btn.textContent = label; ov.classList.remove('hidden');
+  if (!showStars) starsEl.classList.add('hidden');
+}
+function start(level = 0, carryScore = 0) {
+  starsEl.classList.add('hidden');
+  if (level === 0) G = null;
+  if (carryScore) G = {score: carryScore};
+  buildLevel(level);
+  mode = 'play'; ov.classList.add('hidden');
+}
+btn.onclick = () => {
+  if (mode === 'paused') { mode = 'play'; ov.classList.add('hidden'); return; }
+  if (mode === 'between') {
+    if (btn.dataset.next === 'next') start(G.level + 1, G.score);
+    else start(0);
+    return;
+  }
+  start(0);
+};
+function setCursor(i, focus = true) {
+  G.cards.forEach((c, k) => c.el.classList.toggle('kb', k === i && focus));
+  cursor = i;
+}
+function pauseGame() { if (mode === 'play') { mode = 'paused'; menu('Paused', 'Press <b>P</b> or <b>Esc</b> to continue.', 'Resume'); } }
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; };
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(k)) e.preventDefault();
+  if (!ov.classList.contains('hidden')) {
+    if (k === 'enter' || k === ' ') btn.click();
+    if (k === 'escape' && mode === 'paused') btn.click();
+    return;
+  }
+  if (k === 'm') { $('mute').click(); return; }
+  if (k === 'p' || k === 'escape') { if (mode === 'play') pauseGame(); return; }
+  if (k === 'r') { start(0); return; }
+  if (mode !== 'play') return;
+  const {cols, rows} = G;
+  let cx = cursor % cols, cy = Math.floor(cursor / cols);
+  if (k === 'arrowleft') cx = Math.max(0, cx - 1);
+  else if (k === 'arrowright') cx = Math.min(cols - 1, cx + 1);
+  else if (k === 'arrowup') cy = Math.max(0, cy - 1);
+  else if (k === 'arrowdown') cy = Math.min(rows - 1, cy + 1);
+  else if (k === 'enter' || k === ' ') { flip(cursor); return; }
+  else return;
+  setCursor(cy * cols + cx);
+});
+document.addEventListener('pointerdown', () => { if (G) G.cards.forEach(c => c.el.classList.remove('kb')); });
+menu('MEMORY MATCH', 'Flip two cards at a time and find every matching pair. Chain matches for combo bonuses. Finish all four boards in the fewest moves.', 'Start');
 </script>
 </body>
 </html>

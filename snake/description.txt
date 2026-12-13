@@ -1,0 +1,8 @@
+Snake
+
+Guide a growing snake around the grid, eating food to get longer. Every bite speeds you up, and hitting a wall or your own tail ends the run.
+
+Controls:
+- Arrow keys / WASD to steer
+- Swipe on touch screens
+- P / Esc pause

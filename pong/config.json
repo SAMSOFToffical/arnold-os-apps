@@ -1,0 +1,19 @@
+{
+  "id": "pong",
+  "name": "Pong",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "classic",
+    "two-player-ready"
+  ],
+  "controls": [
+    "Up / Down or W / S to move",
+    "Mouse or touch also works",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

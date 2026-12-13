@@ -1,0 +1,18 @@
+{
+  "id": "hoops-3d",
+  "name": "Hoops 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "sports"
+  ],
+  "controls": [
+    "Drag back to set power, release to shoot",
+    "Click or tap to shoot"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

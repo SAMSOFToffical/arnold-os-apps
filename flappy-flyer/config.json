@@ -1,0 +1,18 @@
+{
+  "id": "flappy-flyer",
+  "name": "Flappy Flyer",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "arcade",
+    "one-button"
+  ],
+  "controls": [
+    "Space / Up / click / tap to flap",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

@@ -1,0 +1,8 @@
+Marble Maze 3D
+
+Tilt a wooden labyrinth to roll a steel marble to the goal. Holes send you back to the start, and your lowest time-plus-penalty score wins.
+
+Controls:
+- Arrow keys / WASD or drag to tilt
+- P / Esc pause
+- M mute

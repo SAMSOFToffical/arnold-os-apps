@@ -1,0 +1,7 @@
+Mini Golf 3D
+
+Putt your ball across three 3D holes. Aim by dragging, charge power, and try to finish under par while avoiding the water.
+
+Controls:
+- Drag to aim and set power
+- Space to hold and charge a putt

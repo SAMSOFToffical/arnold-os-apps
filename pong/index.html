@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Neon Pong</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#050510;color:#e2e8f0;font-family:system-ui,"Segoe UI",Arial,sans-serif;user-select:none;touch-action:none}
+#hud{position:fixed;top:12px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:12px;z-index:2}
+.stat{background:rgba(15,10,40,.75);border:1px solid rgba(244,114,182,.3);border-radius:10px;padding:6px 14px;font-weight:600;font-size:14px;letter-spacing:.5px;text-transform:uppercase}
+.stat b{color:#f0abfc;font-size:18px;margin-left:8px}
+#mute{background:rgba(15,10,40,.75);border:1px solid rgba(244,114,182,.3);border-radius:10px;padding:6px 12px;color:#e2e8f0;font-size:16px;cursor:pointer}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding-top:56px}
+canvas{border-radius:14px;box-shadow:0 0 0 2px rgba(244,114,182,.2),0 24px 60px rgba(0,0,0,.7);display:block;cursor:none}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,5,16,.78);backdrop-filter:blur(3px);text-align:center;padding:24px;z-index:5}
+#ov.hidden{display:none}
+#ov h1{margin:0;font-size:clamp(38px,9vw,70px);letter-spacing:4px;color:#f9a8d4;text-shadow:0 0 26px rgba(244,114,182,.9),0 0 60px rgba(168,85,247,.5)}
+#ov p{margin:0;max-width:460px;line-height:1.55;color:#fbcfe8}
+.row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+#ov button{font:inherit;font-weight:700;font-size:17px;padding:12px 28px;border:0;border-radius:999px;background:linear-gradient(180deg,#f9a8d4,#db2777);color:#fff;cursor:pointer;box-shadow:0 10px 30px rgba(219,39,119,.45);transition:transform .15s}
+#ov button.alt{background:linear-gradient(180deg,#a5b4fc,#4f46e5);box-shadow:0 10px 30px rgba(79,70,229,.45)}
+#ov button:hover{transform:translateY(-2px) scale(1.03)}
+.hint{font-size:13px;opacity:.6}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="stat" id="lbl1">You<b id="s1">0</b></div>
+  <div class="stat" id="lbl2">CPU<b id="s2">0</b></div>
+  <div class="stat">First to<b id="tg">7</b></div>
+  <button id="mute" title="Sound (M)">🔊</button>
+</div>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="ov">
+  <h1 id="tt">NEON PONG</h1>
+  <p id="mm"></p>
+  <div class="row">
+    <button id="btn">vs Computer</button>
+    <button id="btn2" class="alt">2 Players</button>
+  </div>
+  <p class="hint">Mouse / W S (left) · ↑ ↓ (right) · P / Esc to pause · M to mute</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const W = 640, H = 400, TARGET = 7;
+const cvs = $('c'), ctx = cvs.getContext('2d');
+const ov = $('ov'), btn = $('btn'), btn2 = $('btn2'), tt = $('tt'), mm = $('mm');
+let K = 1, dpr = 1, muted = false, mode = 'menu', twoP = false, S = null, last = performance.now();
+const keys = {};
+const pointer = {y: H / 2, active: false};
+
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  const s = Math.min((innerWidth - 24) / W, (innerHeight - 100) / H);
+  const w = Math.max(240, Math.round(W * s)), h = Math.round(w * H / W);
+  cvs.style.width = w + 'px'; cvs.style.height = h + 'px';
+  cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+  K = cvs.width / W;
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- sound ----------
+let actx = null;
+function tone(f, d = .08, type = 'square', v = .05, slide = 0) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d + .02);
+  } catch (e) {}
+}
+
+// ---------- game ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+const PW = 12, PH = 76;
+function newGame() {
+  S = {p1: {y: H / 2 - PH / 2, s: 0}, p2: {y: H / 2 - PH / 2, s: 0}, ball: null, parts: [], trail: [],
+       shake: 0, serveDir: Math.random() < .5 ? 1 : -1, wait: 0, flash: 0, aiErr: 0, winner: null, t: 0};
+  serve(S.serveDir);
+}
+function serve(dir) {
+  const a = rnd(-.45, .45);
+  const sp = 5;
+  S.ball = {x: W / 2, y: H / 2, vx: Math.cos(a) * sp * dir, vy: Math.sin(a) * sp, r: 8, speed: sp};
+  S.trail = [];
+  S.wait = 900;
+  S.aiErr = rnd(-20, 20);
+}
+function burst(x, y, col, n, spd = 4) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, Math.PI * 2), s = rnd(.5, spd);
+    S.parts.push({x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, col});
+  }
+}
+function score(side) {
+  // side: 1 = right side scored (p1 gained), -1 = left scored (p2)
+  if (side === 1) S.p1.s++; else S.p2.s++;
+  S.shake = 10; S.flash = 1;
+  burst(side === 1 ? W - 10 : 10, S.ball.y, side === 1 ? '#f9a8d4' : '#a5b4fc', 40, 7);
+  tone(side === 1 ? 300 : 200, .35, 'sawtooth', .07, side === 1 ? 200 : -120);
+  if (S.p1.s >= TARGET || S.p2.s >= TARGET) {
+    S.winner = S.p1.s >= TARGET ? 1 : 2;
+    finish();
+  } else serve(-side);
+}
+function finish() {
+  mode = 'over';
+  const p1Name = twoP ? 'Player 1' : 'You';
+  const p2Name = twoP ? 'Player 2' : 'CPU';
+  const winName = S.winner === 1 ? p1Name : p2Name;
+  setTimeout(() => {
+    if (mode === 'over') menu(`${winName} wins!`, `<b>${S.p1.s}</b> : <b>${S.p2.s}</b>`, 'Rematch', 'Change mode');
+  }, 900);
+  tone(660, .3, 'triangle', .07); setTimeout(() => tone(880, .4, 'triangle', .07), 150);
+}
+function update(dt) {
+  const k = dt / 16.67;
+  S.t += dt;
+  // paddle 1
+  const up1 = keys.w || keys.W, dn1 = keys.s || keys.S;
+  if (!twoP && pointer.active) {
+    S.p1.y += (pointer.y - PH / 2 - S.p1.y) * Math.min(1, .35 * k);
+  } else {
+    const d1 = (dn1 ? 1 : 0) - (up1 ? 1 : 0);
+    S.p1.y += d1 * 7.5 * k;
+  }
+  // paddle 2
+  if (twoP) {
+    const d2 = (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
+    S.p2.y += d2 * 7.5 * k;
+  } else {
+    const target = S.ball.y + S.aiErr - PH / 2;
+    const aiSpeed = Math.min(7, 3.2 + S.p1.s * .32 + (S.ball.vx > 0 ? .4 : 0));
+    const diff = target - S.p2.y;
+    S.p2.y += Math.max(-aiSpeed * k, Math.min(aiSpeed * k, diff));
+  }
+  S.p1.y = Math.max(0, Math.min(H - PH, S.p1.y));
+  S.p2.y = Math.max(0, Math.min(H - PH, S.p2.y));
+  if (S.wait > 0) { S.wait -= dt; }
+  else {
+    const b = S.ball;
+    b.x += b.vx * k; b.y += b.vy * k;
+    S.trail.push({x: b.x, y: b.y}); if (S.trail.length > 12) S.trail.shift();
+    if (b.y - b.r < 0) { b.y = b.r; b.vy = Math.abs(b.vy); tone(440, .05, 'square', .03); burst(b.x, 0, '#f0abfc', 6, 3); }
+    if (b.y + b.r > H) { b.y = H - b.r; b.vy = -Math.abs(b.vy); tone(440, .05, 'square', .03); burst(b.x, H, '#f0abfc', 6, 3); }
+    // paddles
+    const p1x = 22, p2x = W - 22 - PW;
+    if (b.vx < 0 && b.x - b.r < p1x + PW && b.x + b.r > p1x && b.y > S.p1.y - b.r && b.y < S.p1.y + PH + b.r) {
+      hitPaddle(S.p1, 1, p1x + PW + b.r);
+    }
+    if (b.vx > 0 && b.x + b.r > p2x && b.x - b.r < p2x + PW && b.y > S.p2.y - b.r && b.y < S.p2.y + PH + b.r) {
+      hitPaddle(S.p2, -1, p2x - b.r);
+    }
+    if (b.x < -20) score(1);
+    else if (b.x > W + 20) score(-1);
+  }
+  for (const p of S.parts) { p.x += p.vx * k; p.y += p.vy * k; p.vx *= .95; p.vy *= .95; p.life -= .03 * k; }
+  S.parts = S.parts.filter(p => p.life > 0);
+  S.shake *= .85; S.flash *= .9;
+}
+function hitPaddle(p, dir, newX) {
+  const b = S.ball;
+  const rel = Math.max(-1, Math.min(1, (b.y - (p.y + PH / 2)) / (PH / 2)));
+  const speed = Math.min(13, Math.hypot(b.vx, b.vy) * 1.05 + .15);
+  const ang = rel * .95;
+  b.vx = dir * Math.cos(ang) * speed;
+  b.vy = Math.sin(ang) * speed;
+  b.x = newX;
+  const col = dir === 1 ? '#f9a8d4' : '#a5b4fc';
+  burst(b.x, b.y, col, 14, 5);
+  p.flash = 1;
+  tone(dir === 1 ? 520 : 390, .07, 'square', .05);
+  S.shake = Math.max(S.shake, 2);
+}
+
+// ---------- drawing ----------
+function draw(t) {
+  ctx.setTransform(K, 0, 0, K, 0, 0);
+  ctx.save();
+  if (S && S.shake > .3) ctx.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake);
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#0b0722'); bg.addColorStop(1, '#170a33');
+  ctx.fillStyle = bg; ctx.fillRect(-20, -20, W + 40, H + 40);
+  // flash on score
+  if (S && S.flash > .02) { ctx.fillStyle = `rgba(244,114,182,${S.flash * .15})`; ctx.fillRect(0, 0, W, H); }
+  // grid
+  ctx.strokeStyle = 'rgba(168,85,247,.08)'; ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  // center line
+  ctx.strokeStyle = 'rgba(244,114,182,.35)'; ctx.lineWidth = 3; ctx.setLineDash([12, 14]);
+  ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.setLineDash([]);
+  // score (faint)
+  if (S) {
+    ctx.fillStyle = 'rgba(244,114,182,.12)'; ctx.font = '900 120px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(S.p1.s, W / 4, H / 2); ctx.fillText(S.p2.s, W * 3 / 4, H / 2);
+  }
+  if (!S) { ctx.restore(); return; }
+  // paddles
+  drawPaddle(22, S.p1.y, '#f9a8d4', '#db2777', S.p1.flash);
+  drawPaddle(W - 22 - PW, S.p2.y, '#a5b4fc', '#4f46e5', S.p2.flash);
+  for (const p of [S.p1, S.p2]) p.flash *= .9;
+  // trail + ball
+  if (S.wait <= 0 || S.wait > 0) {
+    S.trail.forEach((p, i) => {
+      ctx.globalAlpha = i / S.trail.length * .4;
+      ctx.fillStyle = '#f0abfc';
+      ctx.beginPath(); ctx.arc(p.x, p.y, S.ball.r * (i / S.trail.length), 0, 7); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    if (S.wait <= 0 || Math.floor(S.wait / 120) % 2 === 0) {
+      ctx.shadowColor = '#f0abfc'; ctx.shadowBlur = 22;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(S.ball.x, S.ball.y, S.ball.r, 0, 7); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+  // serve countdown hint
+  if (S.wait > 0 && mode === 'play') {
+    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '700 22px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(Math.ceil(S.wait / 300), W / 2, H / 2 - 60);
+  }
+  // particles
+  for (const p of S.parts) {
+    ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2.5 * p.life + .5, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+function drawPaddle(x, y, c1, c2, flash) {
+  ctx.save();
+  ctx.shadowColor = c1; ctx.shadowBlur = 16 + (flash || 0) * 18;
+  const g = ctx.createLinearGradient(x, 0, x + PW, 0);
+  g.addColorStop(0, c1); g.addColorStop(1, c2);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.roundRect(x, y, PW, PH, 6); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- UI ----------
+function menu(title, msg, label, label2) {
+  tt.textContent = title; mm.innerHTML = msg;
+  btn.textContent = label || 'vs Computer'; btn2.textContent = label2 || '2 Players';
+  btn2.style.display = ''; ov.classList.remove('hidden');
+}
+function startMode(two) {
+  twoP = two;
+  $('lbl1').firstChild.textContent = two ? 'P1 ' : 'You ';
+  $('lbl2').firstChild.textContent = two ? 'P2 ' : 'CPU ';
+  newGame(); mode = 'play'; ov.classList.add('hidden');
+}
+btn.onclick = () => {
+  if (mode === 'paused') { mode = 'play'; ov.classList.add('hidden'); return; }
+  if (mode === 'over' && btn.textContent === 'Rematch') { startMode(twoP); return; }
+  startMode(false);
+};
+btn2.onclick = () => {
+  if (mode === 'over' && btn.textContent === 'Rematch') { menu('NEON PONG', 'Choose your opponent.', 'vs Computer', '2 Players'); return; }
+  startMode(true);
+};
+function pause() { if (mode === 'play') { mode = 'paused'; menu('Paused', 'Press <b>P</b> or <b>Esc</b> to resume.', 'Resume', null); btn2.style.display = 'none'; } }
+function resume() { if (mode === 'paused') { mode = 'play'; ov.classList.add('hidden'); } }
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; };
+cvs.addEventListener('mousemove', e => {
+  const r = cvs.getBoundingClientRect();
+  pointer.y = (e.clientY - r.top) / r.height * H; pointer.active = true;
+});
+cvs.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const r = cvs.getBoundingClientRect();
+  pointer.y = (e.touches[0].clientY - r.top) / r.height * H; pointer.active = true;
+}, {passive: false});
+addEventListener('keydown', e => {
+  const k = e.key;
+  keys[k] = true;
+  if (['ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault();
+  const kl = k.toLowerCase();
+  if (kl === 'enter' && !ov.classList.contains('hidden')) btn.click();
+  else if (kl === 'p' || kl === 'escape') { if (mode === 'play') pause(); else if (mode === 'paused') resume(); }
+  else if (kl === 'm') $('mute').click();
+});
+addEventListener('keyup', e => { keys[e.key] = false; });
+
+// ---------- loop ----------
+function loop(t) {
+  const dt = Math.min(40, t - last); last = t;
+  if (mode === 'play') update(dt);
+  else if (mode === 'over') { for (const p of S.parts) { p.x += p.vx * .5; p.y += p.vy * .5; p.life -= .02; } S.parts = S.parts.filter(p => p.life > 0); }
+  draw(t);
+  if (S) { $('s1').textContent = S.p1.s; $('s2').textContent = S.p2.s; $('tg').textContent = TARGET; }
+  requestAnimationFrame(loop);
+}
+newGame();
+menu('NEON PONG', 'First to 7 wins. Angle your shots by hitting the ball with the paddle tips.');
+S.wait = 0;
+requestAnimationFrame(t => { last = t; loop(t); });
+</script>
+</body>
+</html>

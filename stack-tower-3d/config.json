@@ -1,0 +1,18 @@
+{
+  "id": "stack-tower-3d",
+  "name": "Stack Tower 3D",
+  "type": "3D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "3d",
+    "stacking",
+    "arcade"
+  ],
+  "controls": [
+    "Space / click / tap to drop"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

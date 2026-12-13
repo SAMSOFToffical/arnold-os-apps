@@ -1,0 +1,19 @@
+{
+  "id": "whack-a-mole",
+  "name": "Whack-a-Mole",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "arcade",
+    "reflex"
+  ],
+  "controls": [
+    "Click or tap the holes",
+    "Keys 1-9 also hit holes",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

@@ -1,0 +1,8 @@
+Space Shooter
+
+Pilot a fighter through waves of alien ships. Blast enemies, dodge their fire, and grab power-ups to upgrade your guns.
+
+Controls:
+- Arrow keys / WASD to move
+- Space to fire
+- P / Esc pause

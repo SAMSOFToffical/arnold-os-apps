@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Whack-a-Mole</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#14532d;color:#0f172a;font-family:system-ui,"Segoe UI",Arial,sans-serif;user-select:none;touch-action:none}
+#hud{position:fixed;top:12px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:12px;z-index:2}
+.stat{background:rgba(20,40,20,.8);border:1px solid rgba(253,224,71,.3);border-radius:10px;padding:6px 14px;font-weight:600;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:#f1f5f9}
+.stat b{color:#fde047;font-size:18px;margin-left:8px}
+#mute{background:rgba(20,40,20,.8);border:1px solid rgba(253,224,71,.3);border-radius:10px;padding:6px 12px;color:#f1f5f9;font-size:16px;cursor:pointer}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding-top:56px}
+canvas{border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.55);display:block;cursor:none}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(10,30,12,.72);backdrop-filter:blur(3px);text-align:center;padding:24px;z-index:5;color:#f1f5f9}
+#ov.hidden{display:none}
+#ov h1{margin:0;font-size:clamp(38px,9vw,70px);letter-spacing:2px;color:#fde047;text-shadow:0 4px 0 #78350f,0 0 26px rgba(253,224,71,.4)}
+#ov p{margin:0;max-width:460px;line-height:1.55;color:#ecfccb}
+#ov button{margin-top:8px;font:inherit;font-weight:800;font-size:18px;padding:12px 36px;border:0;border-radius:999px;background:linear-gradient(180deg,#fde047,#f59e0b);color:#422006;cursor:pointer;box-shadow:0 8px 0 #b45309,0 14px 30px rgba(0,0,0,.35);transition:transform .15s}
+#ov button:hover{transform:translateY(-2px)}
+.hint{font-size:13px;opacity:.7}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="stat">Score<b id="sc">0</b></div>
+  <div class="stat">Time<b id="tm">60</b></div>
+  <div class="stat">Combo<b id="cb">0</b></div>
+  <div class="stat">Best<b id="bs">0</b></div>
+  <button id="mute" title="Sound (M)">🔊</button>
+</div>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="ov">
+  <h1 id="tt">WHACK-A-MOLE</h1>
+  <p id="mm"></p>
+  <button id="btn">Start</button>
+  <p class="hint">Click / tap a mole · keys 1–9 match the grid (numpad layout) · Gold = +5 · Bombs cost points · P to pause · M to mute</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const W = 480, H = 480, TIME = 60;
+const HOLES = [];
+for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) HOLES.push({x: 120 + c * 120, y: 150 + r * 110, rx: 52, ry: 20, k: r * 3 + c + 1});
+const cvs = $('c'), ctx = cvs.getContext('2d');
+const ov = $('ov'), btn = $('btn'), tt = $('tt'), mm = $('mm');
+let K = 1, dpr = 1, muted = false, mode = 'menu', S = null, last = performance.now();
+let best = +(localStorage.getItem('whack-best') || 0);
+const ptr = {x: -100, y: -100};
+
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  const s = Math.min((innerWidth - 24) / W, (innerHeight - 100) / H);
+  const w = Math.max(200, Math.round(W * s)), h = Math.round(w * H / W);
+  cvs.style.width = w + 'px'; cvs.style.height = h + 'px';
+  cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+  K = cvs.width / W;
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- sound ----------
+let actx = null;
+function tone(f, d = .08, type = 'square', v = .05, slide = 0) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d + .02);
+  } catch (e) {}
+}
+
+// ---------- game ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+function newGame() {
+  S = {time: TIME * 1000, score: 0, combo: 0, maxCombo: 0, spawnT: 500, parts: [], texts: [],
+       swing: null, shake: 0, t: 0, holes: HOLES.map(() => ({state: 'down', p: 0, type: 'mole', life: 0, hit: 0, hitT: 0}))};
+}
+function spawnMole() {
+  const free = S.holes.map((h, i) => i).filter(i => S.holes[i].state === 'down');
+  if (!free.length) return;
+  const i = free[Math.floor(Math.random() * free.length)];
+  const elapsed = (TIME * 1000 - S.time) / 1000;
+  const roll = Math.random();
+  const type = roll < .1 ? 'gold' : (roll < .2 && elapsed > 6 ? 'bomb' : 'mole');
+  Object.assign(S.holes[i], {state: 'rising', p: 0, type, life: Math.max(700, 1500 - elapsed * 14)});
+}
+function burst(x, y, col, n, spd = 3) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(-Math.PI, 0), s = rnd(1, spd);
+    S.parts.push({x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, col, r: rnd(2, 4.5)});
+  }
+}
+function floatText(x, y, text, col) { S.texts.push({x, y, text, col, life: 1}); }
+function whack(i) {
+  if (mode !== 'play') return;
+  const h = S.holes[i], hole = HOLES[i];
+  S.swing = {x: hole.x, y: hole.y, t: 0};
+  if (h.state === 'rising' || h.state === 'up') {
+    if (h.type === 'bomb') {
+      S.score = Math.max(0, S.score - 3); S.combo = 0; S.shake = 12;
+      burst(hole.x, hole.y - 20, '#fb923c', 18, 4); floatText(hole.x, hole.y - 50, '-3 BOOM', '#fca5a5');
+      tone(120, .35, 'sawtooth', .08, -80);
+    } else {
+      S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo);
+      const mult = 1 + Math.floor(S.combo / 5);
+      const pts = (h.type === 'gold' ? 5 : 1) * mult;
+      S.score += pts;
+      burst(hole.x, hole.y - 20, h.type === 'gold' ? '#fde047' : '#a16207', 16, 4);
+      floatText(hole.x, hole.y - 50, '+' + pts + (mult > 1 ? ' x' + mult : ''), h.type === 'gold' ? '#fde047' : '#fff');
+      tone(h.type === 'gold' ? 900 : 420 + S.combo * 20, .12, 'triangle', .07, 200);
+    }
+    h.state = 'hit'; h.hitT = 0; h.hit = 1;
+  } else if (h.state === 'down') {
+    if (S.combo > 0) S.combo = 0;
+    tone(160, .08, 'square', .03, -40);
+  }
+}
+function update(dt) {
+  S.t += dt;
+  S.time -= dt;
+  if (S.time <= 0) { S.time = 0; endGame(); return; }
+  const elapsed = (TIME * 1000 - S.time) / 1000;
+  S.spawnT -= dt;
+  if (S.spawnT <= 0) {
+    spawnMole();
+    if (elapsed > 20 && Math.random() < .35) spawnMole();
+    S.spawnT = Math.max(280, 950 - elapsed * 9) * rnd(.8, 1.2);
+  }
+  for (const h of S.holes) {
+    if (h.state === 'rising') { h.p = Math.min(1, h.p + dt / 160); if (h.p >= 1) { h.state = 'up'; } }
+    else if (h.state === 'up') {
+      h.life -= dt;
+      if (h.life <= 0) { h.state = 'sinking'; if (h.type !== 'bomb') S.combo = 0; }
+    } else if (h.state === 'sinking') {
+      h.p = Math.max(0, h.p - dt / 140); if (h.p <= 0) { h.state = 'down'; }
+    } else if (h.state === 'hit') {
+      h.hitT += dt; h.p = Math.max(0, h.p - dt / 110);
+      if (h.hitT > 260) { h.state = 'down'; h.p = 0; }
+    }
+  }
+  if (S.swing) { S.swing.t += dt; if (S.swing.t > 180) S.swing = null; }
+  for (const p of S.parts) { p.x += p.vx * dt / 16.67; p.y += p.vy * dt / 16.67; p.vy += .15 * dt / 16.67; p.life -= .025 * dt / 16.67; }
+  S.parts = S.parts.filter(p => p.life > 0);
+  for (const t of S.texts) { t.y -= .8 * dt / 16.67; t.life -= .018 * dt / 16.67; }
+  S.texts = S.texts.filter(t => t.life > 0);
+  S.shake *= .85;
+}
+function endGame() {
+  mode = 'over';
+  tone(523, .15, 'triangle', .07); setTimeout(() => tone(659, .15, 'triangle', .07), 150); setTimeout(() => tone(784, .3, 'triangle', .07), 300);
+  if (S.score > best) { best = S.score; localStorage.setItem('whack-best', best); }
+  const isNew = S.score >= best && S.score > 0;
+  setTimeout(() => {
+    if (mode === 'over') menu("Time's up!", `Score <b>${S.score}</b> · Best combo <b>${S.maxCombo}</b>${isNew ? '<br>🏆 New best!' : ''}`, 'Play again');
+  }, 600);
+}
+
+// ---------- drawing ----------
+function draw(t) {
+  ctx.setTransform(K, 0, 0, K, 0, 0);
+  ctx.save();
+  if (S && S.shake > .3) ctx.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake);
+  const bg = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * .75);
+  bg.addColorStop(0, '#4ade80'); bg.addColorStop(1, '#15803d');
+  ctx.fillStyle = bg; ctx.fillRect(-20, -20, W + 40, H + 40);
+  // grass texture
+  ctx.strokeStyle = 'rgba(20,83,45,.35)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 160; i++) {
+    const x = (i * 73) % W, y = (i * 131) % H;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3, y - 8); ctx.moveTo(x, y); ctx.lineTo(x + 3, y - 9); ctx.stroke();
+  }
+  if (!S) { ctx.restore(); return; }
+  // holes and moles
+  HOLES.forEach((hole, i) => {
+    const h = S.holes[i];
+    // soil
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath(); ctx.ellipse(hole.x, hole.y + 6, hole.rx + 6, hole.ry + 6, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath(); ctx.ellipse(hole.x, hole.y + 6, hole.rx, hole.ry, 0, 0, 7); ctx.fill();
+    // mole (clipped behind hole front lip)
+    if (h.p > .01) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(hole.x - 80, hole.y - 120, 160, 120 + hole.ry - 0); ctx.clip();
+      drawMole(hole.x, hole.y + hole.ry - 4 - h.p * 62, h, t);
+      ctx.restore();
+    }
+    // front lip
+    ctx.fillStyle = '#92400e';
+    ctx.beginPath(); ctx.ellipse(hole.x, hole.y + hole.ry - 3, hole.rx, 10, 0, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#14532d'; ctx.font = '700 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.globalAlpha = .45; ctx.fillText(hole.k, hole.x, hole.y + 50); ctx.globalAlpha = 1;
+  });
+  // particles
+  for (const p of S.parts) {
+    ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * p.life, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // floating texts
+  ctx.textAlign = 'center';
+  for (const tx of S.texts) {
+    ctx.globalAlpha = Math.max(0, tx.life); ctx.fillStyle = tx.col;
+    ctx.font = '900 20px system-ui'; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 4;
+    ctx.strokeText(tx.text, tx.x, tx.y); ctx.fillText(tx.text, tx.x, tx.y);
+  }
+  ctx.globalAlpha = 1;
+  // hammer / cursor
+  drawHammer(t);
+  ctx.restore();
+}
+function drawMole(x, y, h, t) {
+  const hit = h.state === 'hit';
+  const squash = hit ? 1 + Math.min(.4, h.hitT / 100) : 1;
+  ctx.save(); ctx.translate(x, y); ctx.scale(1 / squash, squash);
+  const isGold = h.type === 'gold', isBomb = h.type === 'bomb';
+  if (isBomb) {
+    // bomb
+    ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.arc(0, -10, 28, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(0, -10, 6, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#a16207'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, -36); ctx.quadraticCurveTo(10, -52, 18, -44); ctx.stroke();
+    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(18, -44, 4 + Math.sin(t / 60) * 1.5, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-9, -18, 6, 0, 7); ctx.arc(9, -18, 6, 0, 7); ctx.fill();
+    ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(-8, -17, 3, 0, 7); ctx.arc(10, -17, 3, 0, 7); ctx.fill();
+  } else {
+    const fur = isGold ? ['#fde047', '#eab308'] : ['#a16207', '#78350f'];
+    const g = ctx.createLinearGradient(0, -50, 0, 0);
+    g.addColorStop(0, fur[0]); g.addColorStop(1, fur[1]);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.roundRect(-34, -58, 68, 60, 28); ctx.fill();
+    // belly
+    ctx.fillStyle = isGold ? '#fef9c3' : '#d6a46a';
+    ctx.beginPath(); ctx.ellipse(0, -14, 20, 14, 0, 0, 7); ctx.fill();
+    if (hit) {
+      // X eyes
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3;
+      for (const sx of [-14, 14]) { ctx.beginPath(); ctx.moveTo(sx - 5, -40); ctx.lineTo(sx + 5, -30); ctx.moveTo(sx + 5, -40); ctx.lineTo(sx - 5, -30); ctx.stroke(); }
+      // dizzy stars
+      ctx.fillStyle = '#fde047';
+      for (let i = 0; i < 3; i++) { const a = t / 180 + i * 2.1; ctx.beginPath(); ctx.arc(Math.cos(a) * 30, -70 + Math.sin(a) * 6, 3.5, 0, 7); ctx.fill(); }
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(-13, -38, 9, 0, 7); ctx.arc(13, -38, 9, 0, 7); ctx.fill();
+      const look = Math.sin(t / 700 + x) * 2;
+      ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(-13 + look, -37, 4.5, 0, 7); ctx.arc(13 + look, -37, 4.5, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-11 + look, -39, 1.4, 0, 7); ctx.arc(15 + look, -39, 1.4, 0, 7); ctx.fill();
+    }
+  }
+  // nose
+  ctx.fillStyle = isBomb ? '#fb7185' : '#f472b6';
+  if (!isBomb) { ctx.beginPath(); ctx.ellipse(0, -24, 6, 4.5, 0, 0, 7); ctx.fill(); }
+  // teeth
+  if (!isBomb && !hit) {
+    ctx.fillStyle = '#fff'; ctx.fillRect(-7, -20, 6, 7); ctx.fillRect(1, -20, 6, 7);
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5; ctx.strokeRect(-7, -20, 6, 7); ctx.strokeRect(1, -20, 6, 7);
+  }
+  ctx.restore();
+}
+function drawHammer(t) {
+  const x = ptr.x, y = ptr.y;
+  let ang = -.5;
+  if (S && S.swing) { const p = Math.min(1, S.swing.t / 180); ang = -.5 + Math.sin(p * Math.PI) * 1.2; }
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  // handle
+  ctx.fillStyle = '#92400e'; ctx.fillRect(-3, -10, 6, 58);
+  // head
+  ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.roundRect(-22, -30, 44, 24, 6); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(-18, -27, 36, 5);
+  ctx.strokeStyle = 'rgba(15,23,42,.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(-22, -30, 44, 24, 6); ctx.stroke();
+  ctx.restore();
+  // ring under pointer
+  ctx.strokeStyle = 'rgba(253,224,71,.8)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, 14, 0, 7); ctx.stroke();
+}
+
+// ---------- UI ----------
+function menu(title, msg, label) { tt.textContent = title; mm.innerHTML = msg; btn.textContent = label; ov.classList.remove('hidden'); }
+function start() { newGame(); mode = 'play'; ov.classList.add('hidden'); tone(523, .1, 'triangle', .06); setTimeout(() => tone(784, .14, 'triangle', .06), 110); }
+function pause() { if (mode === 'play') { mode = 'paused'; menu('Paused', 'Press <b>P</b> or <b>Esc</b> to keep whacking.', 'Resume'); } }
+function resume() { if (mode === 'paused') { mode = 'play'; ov.classList.add('hidden'); } }
+btn.onclick = () => { if (mode === 'paused') resume(); else start(); };
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; };
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return {x: (cx - r.left) / r.width * W, y: (cy - r.top) / r.height * H};
+}
+function hitAt(p) {
+  for (let i = 0; i < HOLES.length; i++) {
+    const h = HOLES[i];
+    const dx = (p.x - h.x) / (h.rx + 14), dy = (p.y - (h.y - 28)) / 46;
+    if (dx * dx + dy * dy <= 1) return i;
+  }
+  return -1;
+}
+cvs.addEventListener('mousemove', e => { const p = toLogical(e.clientX, e.clientY); ptr.x = p.x; ptr.y = p.y; });
+cvs.addEventListener('mousedown', e => {
+  const p = toLogical(e.clientX, e.clientY);
+  ptr.x = p.x; ptr.y = p.y;
+  const i = hitAt(p);
+  if (i >= 0) whack(i); else if (mode === 'play') { S.swing = {x: p.x, y: p.y, t: 0}; }
+});
+cvs.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0]; const p = toLogical(t.clientX, t.clientY);
+  ptr.x = p.x; ptr.y = p.y;
+  const i = hitAt(p); if (i >= 0) whack(i);
+}, {passive: false});
+cvs.addEventListener('touchmove', e => { e.preventDefault(); const t = e.touches[0]; const p = toLogical(t.clientX, t.clientY); ptr.x = p.x; ptr.y = p.y; }, {passive: false});
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'enter' || (k === ' ' && !ov.classList.contains('hidden'))) { if (!ov.classList.contains('hidden')) { e.preventDefault(); btn.click(); return; } }
+  if (k === 'p' || k === 'escape') { if (mode === 'play') pause(); else if (mode === 'paused') resume(); return; }
+  if (k === 'm') { $('mute').click(); return; }
+  if (/^[1-9]$/.test(k) && mode === 'play') whack(+k - 1);
+});
+
+// ---------- loop ----------
+function loop(t) {
+  const dt = Math.min(40, t - last); last = t;
+  if (mode === 'play') update(dt);
+  draw(t);
+  if (S) {
+    $('sc').textContent = S.score; $('tm').textContent = Math.ceil(S.time / 1000); $('cb').textContent = S.combo;
+    $('bs').textContent = Math.max(best, S.score);
+  }
+  requestAnimationFrame(loop);
+}
+newGame(); mode = 'menu';
+menu('WHACK-A-MOLE', 'Bonk the moles before they dive back down. Golden moles are worth 5, bombs cost you points, and combos multiply your score.', 'Start');
+requestAnimationFrame(t => { last = t; loop(t); });
+</script>
+</body>
+</html>

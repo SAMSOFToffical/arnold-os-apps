@@ -1,1 +1,7 @@
-Flip cards and find all eight matching pairs in as few moves as possible.
+Memory Match
+
+Flip two cards at a time and find matching pairs. Fewer moves and quicker clears earn a higher score.
+
+Controls:
+- Click or tap cards to flip
+- P / Esc pause

@@ -1,0 +1,19 @@
+{
+  "id": "bubble-shooter",
+  "name": "Bubble Shooter",
+  "type": "2D",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "tags": [
+    "puzzle",
+    "classic"
+  ],
+  "controls": [
+    "Mouse or touch to aim",
+    "Click / tap or Space to fire",
+    "P / Esc pause"
+  ],
+  "offline": true,
+  "saveData": "localStorage"
+}

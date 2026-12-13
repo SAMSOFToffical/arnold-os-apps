@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Hop Frog</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#052e16;color:#e2e8f0;font-family:system-ui,"Segoe UI",Arial,sans-serif;user-select:none;touch-action:none}
+#hud{position:fixed;top:12px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:10px;z-index:2;flex-wrap:wrap}
+.stat{background:rgba(5,30,20,.8);border:1px solid rgba(134,239,172,.3);border-radius:10px;padding:6px 14px;font-weight:600;font-size:14px;letter-spacing:.5px;text-transform:uppercase}
+.stat b{color:#bbf7d0;font-size:18px;margin-left:8px}
+#mute{background:rgba(5,30,20,.8);border:1px solid rgba(134,239,172,.3);border-radius:10px;padding:6px 12px;color:#e2e8f0;font-size:16px;cursor:pointer}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding-top:56px}
+canvas{border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.6);display:block}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(3,20,12,.78);backdrop-filter:blur(3px);text-align:center;padding:24px;z-index:5}
+#ov.hidden{display:none}
+#ov h1{margin:0;font-size:clamp(38px,9vw,70px);letter-spacing:2px;color:#86efac;text-shadow:0 0 22px rgba(74,222,128,.5)}
+#ov p{margin:0;max-width:460px;line-height:1.6;color:#d1fae5}
+#ov button{margin-top:8px;font:inherit;font-weight:800;font-size:18px;padding:12px 36px;border:0;border-radius:999px;background:linear-gradient(180deg,#4ade80,#16a34a);color:#052e16;cursor:pointer;box-shadow:0 10px 30px rgba(22,163,74,.45);transition:transform .15s}
+#ov button:hover{transform:translateY(-2px)}
+.hint{font-size:13px;opacity:.65}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="stat">Score<b id="sc">0</b></div>
+  <div class="stat">Level<b id="lv">1</b></div>
+  <div class="stat">Lives<b id="lf">❤❤❤</b></div>
+  <div class="stat">Time<b id="tm">30</b></div>
+  <div class="stat">Best<b id="bs">0</b></div>
+  <button id="mute" title="Sound (M)">🔊</button>
+</div>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="ov">
+  <h1 id="tt">HOP FROG</h1>
+  <p id="mm"></p>
+  <button id="btn">Start</button>
+  <p class="hint">Arrows / WASD to hop · ride logs and turtles across the river · fill all five lily pads · P pause · M mute<br>Touch: swipe to hop, tap to hop forward</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const COLS = 12, ROWS = 13, T = 40, W = COLS * T, H = ROWS * T;
+const SLOTS = [1, 3, 5, 7, 9];
+const RIVER = [
+  {row: 1, dir: -1, v: 1.0, kind: 'log'},
+  {row: 2, dir: 1, v: 1.3, kind: 'turtle'},
+  {row: 3, dir: -1, v: .9, kind: 'log'},
+  {row: 4, dir: 1, v: 1.5, kind: 'log'},
+  {row: 5, dir: -1, v: 1.1, kind: 'turtle'},
+];
+const ROAD = [
+  {row: 7, dir: -1, v: 1.3, kind: 'car'},
+  {row: 8, dir: 1, v: 1.7, kind: 'truck'},
+  {row: 9, dir: -1, v: 1.1, kind: 'car'},
+  {row: 10, dir: 1, v: 2.1, kind: 'car'},
+  {row: 11, dir: -1, v: 1.5, kind: 'truck'},
+];
+const CAR_COLS = ['#ef4444', '#f59e0b', '#3b82f6', '#a855f7', '#ec4899', '#14b8a6', '#f8fafc'];
+const cvs = $('c'), ctx = cvs.getContext('2d');
+const ov = $('ov'), btn = $('btn'), tt = $('tt'), mm = $('mm');
+let K = 1, dpr = 1, muted = false, mode = 'menu', S = null, last = performance.now();
+let best = +(localStorage.getItem('hopfrog-best') || 0);
+
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  const s = Math.min((innerWidth - 24) / W, (innerHeight - 100) / H);
+  const w = Math.max(200, Math.round(W * s)), h = Math.round(w * H / W);
+  cvs.style.width = w + 'px'; cvs.style.height = h + 'px';
+  cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+  K = cvs.width / W;
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- sound ----------
+let actx = null;
+function tone(f, d = .08, type = 'square', v = .05, slide = 0) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d + .02);
+  } catch (e) {}
+}
+
+// ---------- lanes ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+function genLane(def) {
+  const items = [];
+  const x0 = -2 - Math.random() * 1.5;
+  let x = x0;
+  while (x < COLS + 2) {
+    let w, g;
+    if (def.kind === 'log') { w = Math.random() < .5 ? 2 : 3; g = rnd(1.6, 3); }
+    else if (def.kind === 'turtle') { w = 1; g = Math.random() < .35 ? rnd(2, 3) : .15; }
+    else if (def.kind === 'truck') { w = 2.4; g = rnd(3, 5); }
+    else { w = rnd(1.2, 1.5); g = rnd(2.5, 4.5); }
+    items.push({x, w, phase: rnd(0, 5), col: CAR_COLS[Math.floor(Math.random() * CAR_COLS.length)]});
+    x += w + g;
+  }
+  return {...def, items, x0, L: x - x0};
+}
+function setupLanes() {
+  S.lanes = {};
+  for (const d of [...RIVER, ...ROAD]) S.lanes[d.row] = genLane(d);
+}
+function isRiver(r) { return r >= 1 && r <= 5; }
+function isRoad(r) { return r >= 7 && r <= 11; }
+function speedMult() { return 1 + .16 * (S.level - 1); }
+// returns the item covering column position cx on a lane (handles wrap copies)
+function itemAt(lane, cx, tms) {
+  for (const it of lane.items) {
+    for (const k of [-1, 0, 1]) {
+      const s = it.x + k * lane.L;
+      if (cx >= s && cx <= s + it.w) {
+        if (lane.kind === 'turtle' && !turtleSolid(it, tms)) return null;
+        return it;
+      }
+    }
+  }
+  return null;
+}
+function turtleSolid(it, tms) { return ((tms / 1000 + it.phase) % 5) < 3.6; }
+
+// ---------- game ----------
+function newGame() {
+  S = {level: 1, lives: 3, score: 0, timeLeft: 30000, slots: [false, false, false, false, false],
+       parts: [], texts: [], shake: 0, toast: 0, toastText: '', t: 0, dead: null, flash: 0};
+  setupLanes();
+  resetFrog();
+}
+function resetFrog() {
+  S.frog = {fx: 6, row: 12, hop: null, facing: 0, minRow: 12, hopAnim: 0};
+  S.timeLeft = Math.max(20000, 30000 - (S.level - 1) * 1500);
+}
+function die(type) {
+  if (S.dead) return;
+  const f = S.frog;
+  S.dead = {type, t: 0, x: f.fx, row: f.row};
+  S.frog.hop = null;
+  if (type === 'drown') { burstAt(S.dead.x * T + T / 2 + 0, S.dead.row * T + T / 2, '#7dd3fc', 16); tone(180, .5, 'sine', .06, -120); }
+  else { burstAt(S.dead.x * T + T / 2, S.dead.row * T + T / 2, '#dc2626', 18); tone(120, .25, 'sawtooth', .08, -60); S.shake = 8; }
+  if (type === 'time') toast('TIME UP!', 900);
+  if (type === 'occupied') toast('ALREADY TAKEN', 900);
+}
+function burstAt(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, Math.PI * 2), s = rnd(1, 4);
+    S.parts.push({x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, col, r: rnd(2, 4)});
+  }
+}
+function toast(text, ms) { S.toast = ms; S.toastText = text; }
+function tryHop(dx, dy) {
+  if (mode !== 'play' || S.dead || S.frog.hop) return;
+  const f = S.frog;
+  const tc = Math.round(f.fx) + dx, tr = f.row + dy;
+  if (dx) f.facing = dx;
+  if (tc < 0 || tc >= COLS || tr < 0 || tr >= ROWS) { tone(140, .05, 'square', .03); return; }
+  if (tr === 0 && !SLOTS.includes(tc)) { tone(140, .06, 'square', .03); return; }
+  f.hop = {fromX: f.fx, toX: tc, fromR: f.row, toR: tr, t: 0, dur: dy ? 120 : 100};
+  tone(dy < 0 ? 620 : 480, .05, 'square', .035, 120);
+}
+function landed(h) {
+  const f = S.frog;
+  f.hop = null; f.fx = h.toX; f.row = h.toR;
+  if (h.toR === 0) {
+    const si = SLOTS.indexOf(h.toX);
+    if (S.slots[si]) { die('occupied'); return; }
+    S.slots[si] = true;
+    S.score += 100 + Math.floor(S.timeLeft / 1000) * 5;
+    tone(700, .15, 'triangle', .08, 300); setTimeout(() => tone(980, .2, 'triangle', .07), 120);
+    burstAt(h.toX * T + T / 2, T / 2, '#86efac', 22);
+    toast('SAFE!', 800);
+    if (S.slots.every(Boolean)) {
+      S.score += 500; S.level++; S.slots = S.slots.map(() => false);
+      toast('LEVEL ' + S.level + '!', 1600);
+      tone(523, .15, 'triangle', .08); setTimeout(() => tone(659, .15, 'triangle', .08), 150); setTimeout(() => tone(784, .3, 'triangle', .08), 300);
+      setupLanes();
+    }
+    resetFrog();
+    return;
+  }
+  if (f.row < f.minRow) { S.score += 10; f.minRow = f.row; }
+  if (isRiver(h.toR) && !itemAt(S.lanes[h.toR], h.toX + .5, S.t)) { die('drown'); return; }
+  if (isRoad(h.toR) && carHit(h.toR, h.toX)) { die('squash'); return; }
+}
+function carHit(row, fx) {
+  const lane = S.lanes[row];
+  for (const it of lane.items) for (const k of [-1, 0, 1]) {
+    const s = it.x + k * lane.L;
+    if (s < fx + .78 && s + it.w > fx + .22) return true;
+  }
+  return false;
+}
+function update(dt) {
+  S.t += dt;
+  S.shake *= .85;
+  S.toast = Math.max(0, S.toast - dt);
+  for (const p of S.parts) { p.x += p.vx * dt / 16.67; p.y += p.vy * dt / 16.67; p.vy += .1 * dt / 16.67; p.life -= .03 * dt / 16.67; }
+  S.parts = S.parts.filter(p => p.life > 0);
+  if (S.dead) {
+    S.dead.t += dt;
+    if (S.dead.t > 1000) {
+      S.lives--; S.dead = null;
+      if (S.lives <= 0) { gameOver(); return; }
+      resetFrog();
+    }
+    return;
+  }
+  const f = S.frog;
+  // lanes move
+  const m = speedMult();
+  for (const row in S.lanes) {
+    const ln = S.lanes[row];
+    const d = ln.dir * ln.v * m * dt / 1000;
+    for (const it of ln.items) {
+      let rel = it.x - ln.x0 + d;
+      rel = ((rel % ln.L) + ln.L) % ln.L;
+      it.x = ln.x0 + rel;
+    }
+  }
+  if (f.hop) {
+    const h = f.hop;
+    h.t += dt;
+    const p = Math.min(1, h.t / h.dur);
+    f.fx = h.fromX + (h.toX - h.fromX) * p;
+    f.hopAnim = p;
+    if (p >= 1) { landed(h); return; }
+  } else {
+    f.hopAnim = 0;
+    if (isRiver(f.row)) {
+      const ln = S.lanes[f.row];
+      const it = itemAt(ln, f.fx + .5, S.t);
+      if (!it) { die('drown'); return; }
+      f.fx += ln.dir * ln.v * m * dt / 1000;
+      if (f.fx < -.5 || f.fx > COLS - .5) { die('drown'); return; }
+    }
+    if (isRoad(f.row) && carHit(f.row, f.fx)) { die('squash'); return; }
+  }
+  S.timeLeft -= dt;
+  if (S.timeLeft <= 0) { S.timeLeft = 0; die('time'); }
+}
+function gameOver() {
+  mode = 'over';
+  tone(220, .5, 'sawtooth', .07, -120);
+  if (S.score > best) { best = S.score; localStorage.setItem('hopfrog-best', best); }
+  setTimeout(() => {
+    if (mode === 'over') menu('Game Over', `Score <b>${S.score}</b> · Level <b>${S.level}</b> · Best <b>${best}</b>`, 'Play again');
+  }, 900);
+}
+
+// ---------- drawing ----------
+function drawWater(y, t) {
+  const g = ctx.createLinearGradient(0, y, 0, y + T);
+  g.addColorStop(0, '#0e7490'); g.addColorStop(1, '#0c4a6e');
+  ctx.fillStyle = g; ctx.fillRect(0, y, W, T);
+  ctx.strokeStyle = 'rgba(186,230,253,.18)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 8) {
+      const yy = y + 10 + i * 11 + Math.sin(x * .05 + t / 400 + i) * 2.5;
+      x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+}
+function drawRoad(y) {
+  ctx.fillStyle = '#334155'; ctx.fillRect(0, y, W, T);
+  ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fillRect(0, y + 2, W, 2);
+  ctx.fillStyle = 'rgba(250,204,21,.6)';
+  for (let x = 0; x < W; x += 36) ctx.fillRect(x, y + T - 3, 18, 3);
+}
+function drawGrass(y, flowers) {
+  ctx.fillStyle = '#15803d'; ctx.fillRect(0, y, W, T);
+  for (let x = 0; x < W; x += 16) { ctx.fillStyle = 'rgba(134,239,172,.12)'; ctx.fillRect(x, y + ((x * 7) % 30), 6, 2); }
+  if (flowers) for (let i = 0; i < 9; i++) {
+    const x = (i * 53 + 17) % W, yy = y + 10 + (i * 37) % 22;
+    ctx.fillStyle = ['#fde047', '#f472b6', '#fff'][i % 3];
+    ctx.beginPath(); ctx.arc(x, yy, 3, 0, 7); ctx.fill();
+  }
+}
+function drawHome(y) {
+  ctx.fillStyle = '#065f46'; ctx.fillRect(0, y, W, T);
+  for (let c = 0; c < COLS; c++) {
+    const x = c * T;
+    if (SLOTS.includes(c)) {
+      const si = SLOTS.indexOf(c);
+      ctx.fillStyle = '#0e7490'; ctx.fillRect(x, y, T, T);
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath(); ctx.ellipse(x + T / 2, y + T / 2 + 2, 15, 12, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#0e7490';
+      ctx.beginPath(); ctx.moveTo(x + T / 2, y + T / 2 + 2); ctx.lineTo(x + T / 2 + 10, y + T / 2 - 6); ctx.lineTo(x + T / 2 + 14, y + T / 2 + 2); ctx.fill();
+      if (S.slots[si]) drawFrog(x + T / 2, y + T / 2 + 2, 1, 0, 0, 1);
+    } else {
+      ctx.fillStyle = '#14532d';
+      ctx.beginPath(); ctx.arc(x + T / 2, y + T / 2, T / 2 - 1, 0, 7); ctx.fill();
+      ctx.fillStyle = '#166534';
+      ctx.beginPath(); ctx.arc(x + T / 2 - 4, y + T / 2 - 4, 9, 0, 7); ctx.fill();
+    }
+  }
+}
+function drawLog(x, y, w, t) {
+  const g = ctx.createLinearGradient(0, y + 6, 0, y + T - 6);
+  g.addColorStop(0, '#b45309'); g.addColorStop(.5, '#92400e'); g.addColorStop(1, '#78350f');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(x + 2, y + 6, w - 4, T - 12, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(69,26,3,.55)'; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.moveTo(x + 10, y + 13 + i * 6); ctx.lineTo(x + w - 10, y + 13 + i * 6 + Math.sin(i) * 2); ctx.stroke();
+  }
+  ctx.fillStyle = '#d6a46a'; ctx.beginPath(); ctx.ellipse(x + 6, y + T / 2, 5, (T - 12) / 2 - 1, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#a16207'; ctx.beginPath(); ctx.arc(x + 6, y + T / 2, 2.5, 0, 7); ctx.stroke();
+}
+function drawTurtle(x, y, dir, solid, t) {
+  ctx.save(); ctx.globalAlpha = solid ? 1 : .25;
+  const cx = x + T / 2, cy = y + T / 2 + 2;
+  ctx.fillStyle = '#4ade80';
+  for (const [fx, fy] of [[-10, -12], [10, -12], [-10, 12], [10, 12]]) { ctx.beginPath(); ctx.ellipse(cx + fx, cy + fy, 5, 3, fy > 0 ? .5 : -.5, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#166534'; ctx.beginPath(); ctx.ellipse(cx, cy, 14, 12, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.ellipse(cx, cy, 9, 8, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#4ade80'; ctx.beginPath(); ctx.arc(cx + dir * 15, cy, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(cx + dir * 17, cy - 1, 1.2, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawCar(x, y, w, dir, col, isTruck) {
+  const h = T - 16, yy = y + 8;
+  if (isTruck) {
+    ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(x + 2, yy, w - 4, h, 5); ctx.fill();
+    ctx.fillStyle = 'rgba(15,23,42,.2)'; ctx.fillRect(x + 6, yy + 8, w - 16, 2); ctx.fillRect(x + 6, yy + h - 10, w - 16, 2);
+    const cabX = dir > 0 ? x + w - 12 : x + 2;
+    ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(cabX, yy + 2, 10, h - 4, 3); ctx.fill();
+    ctx.fillStyle = 'rgba(186,230,253,.8)'; ctx.fillRect(dir > 0 ? cabX + 5 : cabX + 1, yy + 6, 5, h - 12);
+  } else {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(x + 2, yy + 2, w - 4, h - 4, 9); ctx.fill();
+    ctx.fillStyle = 'rgba(15,23,42,.35)'; ctx.beginPath(); ctx.roundRect(x + w * .35, yy + 6, w * .35, h - 12, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(186,230,253,.75)'; ctx.beginPath(); ctx.roundRect(x + w * .42, yy + 8, w * .2, h - 16, 3); ctx.fill();
+  }
+  // headlights and tail lights
+  const front = dir > 0 ? x + w - 3 : x + 3;
+  ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(front, yy + 6, 2.2, 0, 7); ctx.arc(front, yy + h - 6, 2.2, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(dir > 0 ? x + 3 : x + w - 3, yy + 6, 2, 0, 7); ctx.fill();
+}
+// frog: centre cx, cy; s scale; rot 0 / squash flag; alpha
+function drawFrog(cx, cy, s, facing, squash, alpha) {
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(cx, cy);
+  ctx.scale(s * (squash ? 1.45 : 1), s * (squash ? .35 : 1));
+  // legs
+  ctx.fillStyle = '#15803d';
+  for (const [lx, ly] of [[-13, -2], [13, -2], [-11, 10], [11, 10]]) { ctx.beginPath(); ctx.ellipse(lx, ly, 5, 3.5, lx < 0 ? -.6 : .6, 0, 7); ctx.fill(); }
+  // body
+  const g = ctx.createRadialGradient(-4, -4, 2, 0, 0, 16);
+  g.addColorStop(0, '#bbf7d0'); g.addColorStop(1, '#16a34a');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 1, 14, 12, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(21,128,61,.5)'; ctx.beginPath(); ctx.arc(-5, 4, 2, 0, 7); ctx.arc(6, -1, 1.6, 0, 7); ctx.fill();
+  // eyes
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(-7, -9, 5.5, 0, 7); ctx.arc(7, -9, 5.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  const px = facing * 1.2;
+  ctx.beginPath(); ctx.arc(-7 + px, -9, 2.4, 0, 7); ctx.arc(7 + px, -9, 2.4, 0, 7); ctx.fill();
+  // mouth
+  ctx.strokeStyle = '#14532d'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 4, 4, .15, Math.PI - .15); ctx.stroke();
+  ctx.restore();
+}
+function draw(t) {
+  ctx.setTransform(K, 0, 0, K, 0, 0);
+  ctx.save();
+  if (S && S.shake > .3) ctx.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake);
+  ctx.fillStyle = '#052e16'; ctx.fillRect(-20, -20, W + 40, H + 40);
+  if (!S) { ctx.restore(); return; }
+  // rows
+  drawHome(0);
+  for (let r = 1; r <= 5; r++) drawWater(r * T, t);
+  drawGrass(6 * T, true);
+  for (let r = 7; r <= 11; r++) drawRoad(r * T);
+  drawGrass(12 * T, false);
+  // river items
+  for (const d of RIVER) {
+    const ln = S.lanes[d.row], y = d.row * T;
+    for (const it of ln.items) for (const k of [-1, 0, 1]) {
+      const x = (it.x + k * ln.L) * T;
+      if (x + it.w * T < -T || x > W + T) continue;
+      if (ln.kind === 'log') drawLog(x, y, it.w * T, t);
+      else drawTurtle(x, y, ln.dir, turtleSolid(it, S.t), t);
+    }
+  }
+  // road items
+  for (const d of ROAD) {
+    const ln = S.lanes[d.row], y = d.row * T;
+    for (const it of ln.items) for (const k of [-1, 0, 1]) {
+      const x = (it.x + k * ln.L) * T;
+      if (x + it.w * T < -T || x > W + T) continue;
+      drawCar(x, y, it.w * T, ln.dir, it.col, ln.kind === 'truck');
+    }
+  }
+  // frog
+  const f = S.frog;
+  if (S.dead) {
+    const d = S.dead, p = Math.min(1, d.t / 1000);
+    if (d.type === 'drown') {
+      const cx = d.x * T + T / 2, cy = d.row * T + T / 2;
+      const alpha = Math.max(0, 1 - d.t / 700);
+      if (d.t < 700) drawFrog(cx, cy + d.t * .04, Math.max(.2, 1 - d.t / 900), 1, false, alpha);
+      ctx.strokeStyle = 'rgba(186,230,253,.7)'; ctx.lineWidth = 2;
+      for (let i = 0; i < 2; i++) { const rr = (d.t / 1000 + i * .4) % 1 * 30 + 6; ctx.globalAlpha = 1 - rr / 36; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 7); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    } else if (d.type === 'squash') {
+      drawFrog(d.x * T + T / 2, d.row * T + T / 2 + 2, 1, 1, true, 1);
+    } else {
+      drawFrog(d.x * T + T / 2, d.row * T + T / 2, 1, 1, false, Math.max(.3, 1 - p * .7));
+    }
+  } else {
+    let fx = f.fx, row = f.row, lift = 0;
+    if (f.hop) {
+      const h = f.hop, e = f.hopAnim;
+      row = h.fromR + (h.toR - h.fromR) * e;
+      lift = Math.sin(Math.PI * e) * 12;
+    }
+    const cx = fx * T + T / 2, cy = row * T + T / 2 + 2;
+    // shadow
+    if (lift > 0) { ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(cx, cy + 8, 12 - lift * .2, 5, 0, 0, 7); ctx.fill(); }
+    drawFrog(cx, cy - lift, 1 + lift / 60, f.facing, false, 1);
+  }
+  // particles
+  for (const p of S.parts) { ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * p.life + .5, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  // toast
+  if (S.toast > 0) {
+    ctx.globalAlpha = Math.min(1, S.toast / 300);
+    ctx.font = '900 34px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.strokeText(S.toastText, W / 2, H / 2 - 40);
+    ctx.fillStyle = '#fde047'; ctx.fillText(S.toastText, W / 2, H / 2 - 40);
+    ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
+  }
+  ctx.restore();
+}
+
+// ---------- UI ----------
+function menu(title, msg, label) { tt.textContent = title; mm.innerHTML = msg; btn.textContent = label; ov.classList.remove('hidden'); }
+function start() { newGame(); S.lives = 3; mode = 'play'; ov.classList.add('hidden'); tone(523, .1, 'triangle', .06); setTimeout(() => tone(784, .14, 'triangle', .06), 110); }
+function pause() { if (mode === 'play') { mode = 'paused'; menu('Paused', 'Press <b>P</b> or <b>Esc</b> to hop on.', 'Resume'); } }
+function resume() { if (mode === 'paused') { mode = 'play'; ov.classList.add('hidden'); } }
+btn.onclick = () => { if (mode === 'paused') resume(); else start(); };
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; };
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  if (!ov.classList.contains('hidden')) { if (k === 'enter' || k === ' ') { if (mode !== 'over' || S) btn.click(); } return; }
+  if (k === 'p' || k === 'escape') { if (mode === 'play') pause(); else if (mode === 'paused') resume(); return; }
+  if (k === 'm') { $('mute').click(); return; }
+  if (e.repeat) return;
+  if (k === 'arrowup' || k === 'w') tryHop(0, -1);
+  else if (k === 'arrowdown' || k === 's') tryHop(0, 1);
+  else if (k === 'arrowleft' || k === 'a') tryHop(-1, 0);
+  else if (k === 'arrowright' || k === 'd') tryHop(1, 0);
+});
+let tp = null;
+cvs.addEventListener('pointerdown', e => { tp = {x: e.clientX, y: e.clientY}; });
+cvs.addEventListener('pointerup', e => {
+  if (!tp) return;
+  const dx = e.clientX - tp.x, dy = e.clientY - tp.y; tp = null;
+  if (Math.abs(dx) < 18 && Math.abs(dy) < 18) tryHop(0, -1);
+  else if (Math.abs(dx) > Math.abs(dy)) tryHop(dx > 0 ? 1 : -1, 0);
+  else tryHop(0, dy > 0 ? 1 : -1);
+});
+
+// ---------- loop ----------
+function loop(t) {
+  const dt = Math.min(40, t - last); last = t;
+  if (mode === 'play') update(dt);
+  draw(t);
+  if (S) {
+    $('sc').textContent = S.score; $('lv').textContent = S.level;
+    $('lf').textContent = '❤'.repeat(Math.max(0, S.lives));
+    $('tm').textContent = Math.ceil(S.timeLeft / 1000);
+    $('bs').textContent = Math.max(best, S.score);
+  }
+  requestAnimationFrame(loop);
+}
+newGame(); mode = 'menu';
+menu('HOP FROG', 'Get your frog across the river on logs and turtles, dodge the traffic, and fill all five lily pads before time runs out.', 'Start');
+requestAnimationFrame(t => { last = t; loop(t); });
+</script>
+</body>
+</html>
