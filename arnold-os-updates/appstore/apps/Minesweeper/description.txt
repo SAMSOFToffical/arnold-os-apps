@@ -1,1 +1,0 @@
-Clear the field without hitting a mine. Long-press or right-click to place a flag.
