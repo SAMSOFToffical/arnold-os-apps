@@ -1,0 +1,99 @@
+#!/bin/bash
+# Arnold OS: keep your data on the USB stick.
+# Uses a partition labelled "arnold-data" (made from the free space after the ISO) or, if the stick has no free space,
+# a file arnold-data.img on the stick. It is mounted over:
+#   /home/<user>                         settings, browser data, files, backups
+#   /opt/android12-web-os                the OS itself, including system updates
+#   /usr/local                           programs such as ollama
+#   /etc/NetworkManager/system-connections   saved Wi-Fi networks and their passwords
+# Usage: arnold-data-setup boot | create | install      (boot is run by systemd on every start)
+MODE=${1:-boot}
+LABEL=arnold-data
+MNT=/run/arnold-data
+LOG=/var/log/arnold-data.log
+M=/run/live/medium
+IMG=$M/arnold-data.img
+exec >>"$LOG" 2>&1
+echo "== $(date) $MODE"
+
+if [ "$MODE" = install ]; then
+  cat > /etc/systemd/system/arnold-data.service <<'UNIT'
+[Unit]
+Description=Keep Arnold OS data on the USB stick
+After=local-fs.target live-config.service
+Before=NetworkManager.service getty@tty1.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/arnold-data-setup boot
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload; systemctl enable arnold-data.service
+  echo "service installed"; exit 0
+fi
+
+mountpoint -q "$M" || { echo "not running from a stick"; exit 0; }
+if grep -qw persistence /proc/cmdline; then echo "full persistence is active, nothing to do"; exit 0; fi
+USERNAME=$(getent passwd 1000 | cut -d: -f1); USERNAME=${USERNAME:-user}
+DIRS="/home/$USERNAME /opt/android12-web-os /usr/local /etc/NetworkManager/system-connections"
+
+find_part() { blkid -L "$LABEL" 2>/dev/null; }
+
+create_part() {
+  SRC=$(findmnt -n -o SOURCE "$M")
+  DISK=/dev/$(lsblk -no pkname "$SRC" | head -n1)
+  [ -b "$DISK" ] && [ "$(lsblk -dno TYPE "$DISK")" = "disk" ] || return 1
+  TABLE=$(parted -s -m "$DISK" print 2>/dev/null | sed -n 2p | cut -d: -f6)
+  [ "$TABLE" = "gpt" ] && sgdisk -e "$DISK"
+  FREE=$(parted -s -m "$DISK" unit MB print free | awk -F: '$5 ~ /^free;?$/{s=$2;sz=$4} END{print s":"sz}')
+  START=${FREE%%:*}; SIZE=${FREE##*:}; SIZE=${SIZE%MB}
+  if ! { [ -n "$START" ] && [ "${SIZE%.*}" -ge 1024 ] 2>/dev/null; }; then echo "no free space for a partition ($FREE)"; return 1; fi
+  BEFORE=$(lsblk -lno NAME "$DISK" | wc -l)
+  parted -s "$DISK" mkpart arnold-data ext4 "$START" 100% || return 1
+  partx -a "$DISK" 2>/dev/null || partprobe "$DISK" 2>/dev/null
+  udevadm settle; sleep 2
+  [ "$(lsblk -lno NAME "$DISK" | wc -l)" -gt "$BEFORE" ] || { echo "new partition not found"; return 1; }
+  PART=$(lsblk -lnpo NAME "$DISK" | tail -n1)
+  mkfs.ext4 -F -L "$LABEL" "$PART" || return 1
+  udevadm settle; return 0
+}
+
+create_img() {   # sticks with no free space (for example written in "ISO mode"): use a file on the stick
+  mount -o remount,rw "$M" 2>/dev/null
+  touch "$M/.w" 2>/dev/null && rm -f "$M/.w" || { echo "stick is read-only"; return 1; }
+  AVAIL=$(df -Pm "$M" | awk 'NR==2{print $4}')
+  [ "$AVAIL" -ge 600 ] 2>/dev/null || { echo "not enough room for an image ($AVAIL MB)"; return 1; }
+  SZ=$((AVAIL-200)); [ "$SZ" -gt 16000 ] && SZ=16000
+  case $(findmnt -n -o FSTYPE "$M") in vfat) [ "$SZ" -gt 2000 ] && SZ=2000;; esac
+  truncate -s "${SZ}M" "$IMG" && mkfs.ext4 -F -L "$LABEL" "$IMG" >/dev/null || { rm -f "$IMG"; return 1; }
+  return 0
+}
+
+DEV=$(find_part); OPT=""
+[ -z "$DEV" ] && [ -f "$IMG" ] && DEV=$IMG && OPT=",loop"
+if [ -z "$DEV" ]; then
+  if create_part; then DEV=$(find_part); elif create_img; then DEV=$IMG; OPT=",loop"; else echo "could not create storage"; exit 0; fi
+fi
+
+mkdir -p "$MNT"
+mountpoint -q "$MNT" || mount -o "noatime,commit=5$OPT" "$DEV" "$MNT" || { echo "mount failed"; exit 0; }
+
+for D in $DIRS; do
+  N=$(echo "$D" | tr / _)
+  S="$MNT/$N"
+  if [ ! -d "$S" ]; then
+    mkdir -p "$S"
+    [ -d "$D" ] && rsync -aHAX --exclude='Singleton*' --exclude='lockfile' "$D"/ "$S"/
+    echo "copied $D"
+  fi
+  if [ "$MODE" = boot ] && ! mountpoint -q "$D"; then
+    mkdir -p "$D"
+    mount --bind "$S" "$D" && echo "bound $D"
+  fi
+done
+mkdir -p "$MNT/snapshot"
+chmod 700 "$MNT/_etc_NetworkManager_system-connections" 2>/dev/null
+[ "$MODE" = create ] && umount "$MNT" 2>/dev/null
+echo "done"
+exit 0

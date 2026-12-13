@@ -1,0 +1,1 @@
+Play chess against the computer, with castling, en passant and promotion.

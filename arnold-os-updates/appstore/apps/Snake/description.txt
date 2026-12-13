@@ -1,0 +1,1 @@
+The classic snake game, built as a plain HTML page. Swipe, tap the arrows or use the keyboard. Eat the food, grow, and do not bite yourself.

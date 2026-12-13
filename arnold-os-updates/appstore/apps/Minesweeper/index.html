@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Minesweeper</title>
+<style>html,body{margin:0;height:100%;background:#1c2230;color:#eef;font-family:system-ui,sans-serif;user-select:none;-webkit-user-select:none}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#g{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;width:min(94vw,74vh)}#g button{aspect-ratio:1;border:0;border-radius:6px;background:#4a5a80;color:#fff;font:700 18px system-ui;padding:0;touch-action:manipulation;-webkit-touch-callout:none}
+#g button.open{background:#dfe4f0;color:#223}.bar button{border:0;border-radius:18px;padding:8px 16px;background:#4a5a80;color:#fff;font:inherit}.bar button.on{background:#ffbe3c;color:#000}</style></head>
+<body><div id="s"></div><div id="g"></div><div class="bar"><button id="f">Flag mode</button> <button id="n">New game</button></div>
+<script>
+const W=9,MINES=10,KEY='a12html:Minesweeper:best';let c,state,start,flagMode=false,best=0;
+try{best=+localStorage.getItem(KEY)||0}catch(e){}
+const near=i=>{const x=i%W,y=i/W|0,out=[];for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++){const a=x+dx,b=y+dy;if((dx||dy)&&a>=0&&b>=0&&a<W&&b<W)out.push(b*W+a)}return out};
+function fresh(){c=Array.from({length:W*W},()=>({}));state='new';draw()}
+function plant(safe){const keep=new Set([safe,...near(safe)]);let n=MINES;while(n){const i=Math.random()*W*W|0;if(!c[i].mine&&!keep.has(i)){c[i].mine=true;n--}}c.forEach((v,i)=>v.n=near(i).filter(j=>c[j].mine).length);state='play';start=Date.now()}
+function open(i){if(state==='won'||state==='lost'||c[i].flag)return;if(state==='new')plant(i);const todo=[i];while(todo.length){const j=todo.pop(),v=c[j];if(v.open||v.flag)continue;v.open=true;if(v.mine){state='lost';c.forEach(m=>{if(m.mine)m.open=true});break}if(!v.n)todo.push(...near(j))}
+if(state==='play'&&c.filter(v=>v.open).length===W*W-MINES){state='won';const t=(Date.now()-start)/1000|0||1;if(!best||t<best){best=t;try{localStorage.setItem(KEY,t)}catch(e){}}}draw()}
+function flag(i){if(c[i].open||state==='won'||state==='lost')return;c[i].flag=!c[i].flag;draw()}
+function draw(){document.getElementById('s').textContent={won:'You win!',lost:'Boom! Try again.'}[state]||`Mines ${MINES-c.filter(v=>v.flag).length}`+(best?` · Best ${best}s`:'');
+document.getElementById('g').replaceChildren(...c.map((v,i)=>{const b=document.createElement('button');b.setAttribute('aria-label','cell '+i);if(v.open){b.className='open';b.textContent=v.mine?'💣':v.n||''}else if(v.flag)b.textContent='🚩';
+let t,held=false;b.onpointerdown=()=>{held=false;t=setTimeout(()=>{held=true;flag(i)},450)};b.onpointerup=e=>{clearTimeout(t);if(held||e.button>0)return;flagMode?flag(i):open(i)};b.onpointerleave=()=>clearTimeout(t);
+b.oncontextmenu=e=>{e.preventDefault();clearTimeout(t);if(!held)flag(i);held=true};b.onkeydown=e=>{if(e.key==='Enter')open(i);if(e.key==='f')flag(i)};return b}))}
+document.getElementById('n').onclick=fresh;document.getElementById('f').onclick=e=>{flagMode=!flagMode;e.target.classList.toggle('on',flagMode)};fresh();
+</script></body></html>

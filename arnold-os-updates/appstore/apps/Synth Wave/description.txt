@@ -1,0 +1,1 @@
+A synthwave beat maker. Program a 16-step pattern across drums, bass and lead, watch the live visualizer, keep your own patterns and export loops as WAV files to Music.
