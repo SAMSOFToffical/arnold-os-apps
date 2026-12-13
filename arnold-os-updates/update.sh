@@ -6,10 +6,9 @@ if ! sudo -n true 2>/dev/null; then echo "No sudo access: skipped system changes
 export DEBIAN_FRONTEND=noninteractive
 
 echo "[1/4] Wi-Fi settings"
-printf '[device]\nwifi.scan-rand-mac-address=no\n\n[connection]\nwifi.cloned-mac-address=permanent\nwifi.powersave=2\n' | sudo -n tee /etc/NetworkManager/conf.d/90-arnold.conf >/dev/null
-sudo -n nmcli general reload conf 2>/dev/null || sudo -n systemctl reload NetworkManager 2>/dev/null
-command -v iw >/dev/null 2>&1 && sudo -n iw reg set US 2>/dev/null
-
+# remove network tweaks from earlier updates that can stop some computers from connecting
+sudo -n rm -f /etc/NetworkManager/conf.d/90-arnold.conf /etc/NetworkManager/conf.d/92-arnold-dns.conf
+sudo -n systemctl restart NetworkManager 2>/dev/null
 echo "[2/4] Permissions"
 printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$ME" > /tmp/arnold-sudoers
 if sudo -n visudo -cf /tmp/arnold-sudoers >/dev/null 2>&1; then sudo -n install -m 0440 /tmp/arnold-sudoers /etc/sudoers.d/webos; fi
@@ -26,6 +25,3 @@ echo "[4/4] Saving your data"
 sudo -n install -m 0755 "$(pwd)/system/arnold-persist-fix" /usr/local/sbin/arnold-persist-fix
 sudo -n /usr/local/sbin/arnold-persist-fix 2>&1 | tee "$HOME/arnold-persist-report.txt"
 
-# DNS fallback: if the router gives no working DNS server, use public ones so GitHub can be reached
-printf '[global-dns-domain-*]\nservers=1.1.1.1,8.8.8.8\n' | sudo -n tee /etc/NetworkManager/conf.d/92-arnold-dns.conf >/dev/null
-sudo -n nmcli general reload conf 2>/dev/null
