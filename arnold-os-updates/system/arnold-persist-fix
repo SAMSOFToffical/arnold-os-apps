@@ -39,24 +39,43 @@ else
   [ "$(lsblk -dno TYPE "$DISK")" = disk ] || fail "$DISK is not a whole disk"
 fi
 say "disk: $DISK"
-TABLE=$(parted -s -m "$DISK" print 2>/dev/null | sed -n 2p | cut -d: -f6)
-say "partition table: ${TABLE:-unknown}"
-[ "$TABLE" = gpt ] && sgdisk -e "$DISK" >/dev/null 2>&1
-FREE=$(parted -s -m "$DISK" unit MB print free 2>/dev/null | awk -F: '$5 ~ /^free;?$/{s=$2;sz=$4} END{print s":"sz}')
-START=${FREE%%:*}; SIZE=${FREE##*:}; SIZE=${SIZE%MB}
-say "largest free space at the end: start=${START:-none} size=${SIZE:-0} MB"
-{ [ -n "$START" ] && [ "${SIZE%.*}" -ge 512 ] 2>/dev/null; } || fail "less than 512 MB of unused space after the system on $DISK"
-BEFORE=$(lsblk -lno NAME "$DISK" 2>/dev/null | wc -l)
-parted -s "$DISK" mkpart persistence ext4 "$START" 100% || fail "parted could not add a partition"
+if ! command -v sfdisk >/dev/null 2>&1 || ! command -v sgdisk >/dev/null 2>&1; then
+  say "installing partition tools (needs internet)"; apt-get update -q >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -q fdisk gdisk >/dev/null 2>&1
+fi
+
+# Read the partition table with sfdisk (parted gives up on disks that were written from an ISO image).
+DUMP=$(sfdisk -d "$DISK" 2>/dev/null)
+LABEL=$(echo "$DUMP" | awk -F': *' '/^label:/{print $2}')
+say "partition table: ${LABEL:-unknown}"
+[ -n "$LABEL" ] || fail "could not read the partition table of $DISK"
+if [ -n "${ARNOLD_TEST:-}" ]; then TOTAL=$(( $(stat -c %s "$DISK") / 512 )); else TOTAL=$(blockdev --getsz "$DISK"); fi
+LASTEND=$(echo "$DUMP" | sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\).*/\1 \2/p' | awk 'BEGIN{m=0}{e=$1+$2; if(e>m)m=e} END{print m}')
+FREE_MB=$(( (TOTAL - LASTEND - 2048) / 2048 ))
+say "disk size: $((TOTAL/2048)) MB; used by the system up to: $((LASTEND/2048)) MB; unused after it: ${FREE_MB} MB"
+[ "$FREE_MB" -ge 512 ] || fail "less than 512 MB of unused space after the system on $DISK"
+
+# a disk image written to a bigger disk keeps its backup GPT in the middle of the disk: move it to the end first
+[ "$LABEL" = gpt ] && sgdisk -e "$DISK" >/dev/null 2>&1
+BEFORE=$(lsblk -lno NAME "$DISK" 2>/dev/null | sort)
+ADDED=0
+if [ -z "${ARNOLD_FORCE_PARTED:-}" ]; then echo ',,L' | sfdisk --append --no-reread --no-tell-kernel -q "$DISK" >/dev/null 2>&1 && ADDED=1; fi
+if [ "$ADDED" = 0 ]; then   # fallback: parted, starting on the next 1 MiB boundary after the system
+  ST=$(( (LASTEND + 2047) / 2048 * 2048 ))
+  if [ "$LABEL" = gpt ]; then parted -s "$DISK" unit s mkpart persistence ext4 "${ST}s" 100% >/dev/null 2>&1 && ADDED=1
+  else parted -s "$DISK" unit s mkpart primary ext4 "${ST}s" 100% >/dev/null 2>&1 && ADDED=1; fi
+fi
+[ "$ADDED" = 1 ] || fail "could not add a partition to the $LABEL table (a dos table allows only 4)"
 
 if [ -n "${ARNOLD_TEST:-}" ]; then
-  B=$(parted -s -m "$DISK" unit B print | awk -F: '$6=="persistence"{gsub("B","",$2);print $2}')
-  mke2fs -q -F -t ext4 -L persistence -E offset="$B" "$DISK" 200M && say "TEST: partition + filesystem created at byte $B" ; exit 0
+  read -r B < <(sfdisk -d "$DISK" | sed -n 's/.*start= *\([0-9]*\),.*/\1/p' | tail -n1)
+  mke2fs -q -F -t ext4 -L persistence -E offset=$((B*512)) "$DISK" 200M && say "TEST: partition added at sector $B and formatted"; exit 0
 fi
-partx -a "$DISK" 2>/dev/null || partprobe "$DISK" 2>/dev/null
+partx -a "$DISK" 2>/dev/null || partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK" 2>/dev/null
 udevadm settle 2>/dev/null; sleep 2
-PART=$(lsblk -lnpo NAME "$DISK" | tail -n1)
-[ "$(lsblk -lno NAME "$DISK" | wc -l)" -gt "$BEFORE" ] || fail "the new partition did not show up (the kernel could not re-read the table)"
+AFTER=$(lsblk -lno NAME "$DISK" 2>/dev/null | sort)
+NEWNAME=$(comm -13 <(echo "$BEFORE") <(echo "$AFTER") | head -n1)
+[ -n "$NEWNAME" ] || fail "the new partition was written but the kernel did not pick it up. Restart the computer and run this again."
+PART=/dev/$NEWNAME
 mkfs.ext4 -q -F -L persistence "$PART" || fail "could not format $PART"
 udevadm settle 2>/dev/null
 write_conf "$PART" || fail "could not write persistence.conf"

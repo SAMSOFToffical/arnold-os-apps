@@ -19,7 +19,7 @@ if ! command -v rsync >/dev/null 2>&1 || ! command -v parted >/dev/null 2>&1 || 
   sudo -n apt-get update -q >/dev/null 2>&1
   sudo -n apt-get install -y -q parted gdisk rsync e2fsprogs iw wireless-regdb >/dev/null 2>&1
 fi
-sudo -n apt-get install -y -q bluez rfkill brightnessctl pulseaudio-utils x11-xserver-utils x11-xkb-utils libgtk-3-bin ca-certificates wget git nano htop unzip zstd pciutils >/dev/null 2>&1
+sudo -n apt-get install -y -q fdisk gdisk bluez rfkill brightnessctl pulseaudio-utils x11-xserver-utils x11-xkb-utils libgtk-3-bin ca-certificates wget git nano htop unzip zstd pciutils >/dev/null 2>&1
 
 echo "[4/4] Saving your data"
 sudo -n install -m 0755 "$(pwd)/system/arnold-persist-fix" /usr/local/sbin/arnold-persist-fix
