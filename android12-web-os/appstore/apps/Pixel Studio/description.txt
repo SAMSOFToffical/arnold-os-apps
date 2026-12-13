@@ -1,0 +1,1 @@
+A pixel art editor with pencil, eraser, fill, line, rectangle and eyedropper tools, mirror mode, undo and redo, and three canvas sizes. Export your artwork as a PNG to Pictures.
