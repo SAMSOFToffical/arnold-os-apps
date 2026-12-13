@@ -107,7 +107,7 @@ function settings(ctx) {
       row('storage', 'Storage', bytes(Object.values(FS.usage()).reduce((a, b) => a + b, 0)) + ' used', () => go('storage')),
       OS.ext ? OS.ext.mainRows(env) : null,
       row('apps', 'Apps', `${OS.apps.size} installed`, () => go('apps')),
-      row('info', 'System', OS.build.name, () => go('system')))]],
+      row('info', 'System', 'Arnold OS ' + OS.build.version + ' by SAMSOFT', () => go('system')))]],
     network: () => ['Network & internet', [list(
       switchRow('wifi', 'Wi-Fi', OS.host.system ? ((OS.host.info?.ssid ? 'Connected to ' + OS.host.info.ssid : state.wifi ? 'On, not connected' : 'Off')) : 'Simulated here. On the Arnold OS USB this is the real radio.', 'wifi'),
       switchRow('bt', 'Bluetooth', OS.host.system ? 'Real Bluetooth radio' : 'Simulated here', 'bluetooth'),
@@ -195,8 +195,11 @@ function settings(ctx) {
         a.system ? null : list(row('info', 'Version ' + a.record.config.version, a.record.config.category))]];
     },
     system: () => ['System', [h('h2', {}, 'Navigation'), list(choices('nav', [['buttons', '3-button'], ['gesture', 'Gestures']])),
+      h('div', { class: 'about-hero' }, h('b', {}, 'SAMSOFT'), h('span', {}, 'Arnold OS ' + OS.build.version), h('small', {}, 'Made by SAMSOFT · © 2026 SAMSOFT')),
       h('h2', {}, 'About'), list(
+        row('info', 'Made by', 'SAMSOFT'),
         row('info', 'Arnold OS version', OS.build.version), row('info', 'Build number', OS.build.number),
+        OS.build.updatedAt ? row('info', 'Last system update', new Date(OS.build.updatedAt).toLocaleString()) : null,
         row('info', 'Kernel version', OS.build.kernel), row('info', 'Security update', OS.build.patch),
         row('display', 'Screen', `${root.clientWidth} × ${root.clientHeight} @ ${devicePixelRatio}x`),
         row('battery', 'Battery', Math.round(UI.battery.level * 100) + '%' + (UI.battery.real ? '' : ' (browser does not report it)')),
@@ -1051,55 +1054,115 @@ function appstore(ctx) {
     Education: 'learn learning study quiz education teach lesson',
     Internet: 'web browser internet online search network'
   };
+  const CAT_ICON = { Games: '🎮', Math: '🧮', Art: '🎨', Music: '🎵', Tools: '🛠️', Productivity: '✅', Education: '📚', Internet: '🌐', Other: '📦' };
   const words = text => text.toLowerCase().match(/[a-z0-9]+/g) || [];
+  const catCache = new Map();
   const categoriesOf = e => {
+    const key = e.name + '|' + (e.config.category || '') + '|' + e.description;
+    if (catCache.has(key)) return catCache.get(key);
     const found = new Set(words(`${e.name} ${e.config.category || ''} ${e.description}`));
     const out = Object.entries(CATEGORIES).filter(([, kw]) => kw.split(' ').some(k => found.has(k))).map(([c]) => c);
-    return out.length ? out : ['Other'];
+    const r = out.length ? out : ['Other']; catCache.set(key, r); return r;
   };
-  let query = '', cat = 'All';
-  function matches(e) {
+  const isGame = e => categoriesOf(e).includes('Games');
+  const hueOf = str => [...str].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 11);
+  const tagline = e => { const t = (e.description || '').replace(/\s+/g, ' ').trim(); const m = t.match(/^.{20,90}?[.!?](\s|$)/); return m ? m[0].trim() : t.slice(0, 90); };
+  const SORTS = { rec: ['Recommended', null], az: ['A to Z', (a, b) => shown(a).localeCompare(shown(b))], za: ['Z to A', (a, b) => shown(b).localeCompare(shown(a))],
+    cat: ['Category', (a, b) => categoriesOf(a)[0].localeCompare(categoriesOf(b)[0]) || shown(a).localeCompare(shown(b))],
+    new: ['Not installed first', (a, b) => (!!state.installed[a.name] - !!state.installed[b.name]) || shown(a).localeCompare(shown(b))] };
+  let sort = 'rec', query = '', nav = [{ t: 'tab', id: 'home' }], lastKey = '', scrollMem = {};
+  const view = () => nav[nav.length - 1];
+  const go = v => { nav.push(v); render(); };
+  const tab = id => { nav = [{ t: 'tab', id }]; query = ''; render(); };
+  const sorted = list => { const f = SORTS[sort][1]; return f ? [...list].sort(f) : list; };
+  const rank = list => [...list].sort((a, b) => (b.source === 'github') - (a.source === 'github') || shown(a).localeCompare(shown(b)));
+  const searchHits = () => {
     const q = words(query);
-    const hay = `${shown(e)} ${e.name} ${e.config.category || ''} ${e.description} ${categoriesOf(e).join(' ')}`.toLowerCase();
-    return (cat === 'All' || (cat === 'GitHub' ? e.source === 'github' : categoriesOf(e).includes(cat))) && q.every(w => hay.includes(w));
+    return entries().map(e => { const name = shown(e).toLowerCase(), hay = `${name} ${e.name} ${e.config.category || ''} ${e.description} ${categoriesOf(e).join(' ')}`.toLowerCase();
+      return q.every(w => hay.includes(w)) ? [e, (name.startsWith(q[0]) ? 0 : name.includes(q[0]) ? 1 : 2)] : null; }).filter(Boolean).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  };
+  const uniq = list => list.filter((x, i, a) => a.indexOf(x) === i);
+  /* ----- building blocks ----- */
+  const status = e => busy === e.name ? 'Installing…' : !state.installed[e.name] ? '' : outdated(e) ? 'Update available' : 'Installed';
+  const tile = e => h('button', { class: 'ps-tile', onclick: () => go({ t: 'app', name: e.name }) }, art(e), h('b', {}, shown(e)), h('small', {}, status(e) || categoriesOf(e)[0]));
+  const rowFor = e => h('div', { class: 'ps-row', onclick: () => go({ t: 'app', name: e.name }) }, art(e),
+    h('div', { class: 'grow' }, h('b', {}, shown(e)), h('small', {}, [categoriesOf(e)[0], e.source === 'github' ? 'GitHub' : '', status(e)].filter(Boolean).join(' · ')),
+      busy === e.name ? progressNode() : h('span', { class: 'tag' }, tagline(e))), buttons(e));
+  const section = (title, items, more) => items.length ? h('section', { class: 'ps-sec' }, h('div', { class: 'ps-sh' }, h('h2', {}, title), more ? h('button', { class: 'btn text', onclick: more }, 'See all') : null), h('div', { class: 'ps-hscroll' }, items.slice(0, 14).map(tile))) : null;
+  const seeAll = (title, items) => () => go({ t: 'list', title, ids: items.map(x => x.name) });
+  const hero = items => items.length ? h('div', { class: 'ps-hero' }, items.map(e => { const hu = hueOf(e.name), big = art(e);
+    return h('div', { class: 'ps-feat', style: `--h:${hu}`, onclick: () => go({ t: 'app', name: e.name }) }, h('div', { class: 'ps-ft' }, h('small', {}, e.source === 'github' ? 'FEATURED · NEW' : 'FEATURED'), h('b', {}, shown(e)), h('span', {}, tagline(e)), buttons(e)), big); })) : null;
+  const catTiles = () => h('section', { class: 'ps-sec' }, h('div', { class: 'ps-sh' }, h('h2', {}, 'Browse by category')), h('div', { class: 'ps-cats' },
+    [...Object.keys(CATEGORIES), 'Other'].filter(c => entries().some(x => categoriesOf(x).includes(c))).map(c => h('button', { class: 'ps-cat', style: `--h:${hueOf(c)}`, onclick: () => go({ t: 'cat', cat: c }) }, h('span', {}, CAT_ICON[c]), c, h('small', {}, entries().filter(x => categoriesOf(x).includes(c)).length + ' apps')))));
+  const sortChips = () => h('div', { class: 'chips nowrap ps-sort' }, h('small', { class: 'muted' }, 'Sort'), Object.entries(SORTS).map(([k, [l]]) => h('button', { class: 'chip' + (k === sort ? ' on' : ''), onclick: () => { sort = k; render(); } }, l)));
+  const listPage = (items, empty) => [sortChips(), items.length ? h('div', { class: 'ps-list' }, sorted(items).map(rowFor)) : h('div', { class: 'empty' }, empty || 'No apps here yet')];
+  /* ----- pages ----- */
+  function homePage(filter, label) {
+    const all = entries().filter(filter), fresh = rank(all).filter(x => !state.installed[x.name]);
+    const featured = (fresh.length >= 3 ? fresh : rank(all)).slice(0, 5);
+    const rest = all.filter(x => !featured.includes(x));
+    const games = all.filter(isGame), gh = rank(all.filter(x => x.source === 'github'));
+    const mk = c => all.filter(x => categoriesOf(x).includes(c));
+    const tools = uniq([...mk('Tools'), ...mk('Productivity')]), learn = uniq([...mk('Education'), ...mk('Art'), ...mk('Music'), ...mk('Math')]);
+    return [hero(featured),
+      label === 'Games' ? section('Popular games', games, seeAll('All games', games)) : section('Top picks for you', rest, seeAll('All apps', all)),
+      gh.length ? section('New from GitHub', gh, seeAll('New from GitHub', gh)) : null,
+      label !== 'Games' ? section('Games to play', games, seeAll('Games', games)) : null,
+      section('Tools and productivity', tools, seeAll('Tools and productivity', tools)),
+      section('Learn and create', learn, seeAll('Learn and create', learn)),
+      label !== 'Games' ? catTiles() : null,
+      h('section', { class: 'ps-sec' }, h('div', { class: 'ps-sh' }, h('h2', {}, label === 'Games' ? 'All games' : 'All apps')), ...listPage(all))];
+  }
+  function libraryPage() {
+    const mine = entries().filter(x => state.installed[x.name]), ups = updatable();
+    return [h('div', { class: 'ps-upd' }, h('div', { class: 'grow' }, h('b', {}, ups.length ? `${ups.length} update${ups.length === 1 ? '' : 's'} available` : 'Everything is up to date'), h('small', {}, updateMsg || `${mine.length} app${mine.length === 1 ? '' : 's'} installed`)),
+      h('button', { class: 'btn tonal', disabled: !!updAll, onclick: checkUpdates }, 'Check'), ups.length ? h('button', { class: 'btn', disabled: !!updAll, onclick: updateAll }, 'Update all') : null),
+      updAll ? progressNode() : null,
+      ups.length ? h('section', { class: 'ps-sec' }, h('div', { class: 'ps-sh' }, h('h2', {}, 'Updates')), h('div', { class: 'ps-list' }, ups.map(rowFor))) : null,
+      h('section', { class: 'ps-sec' }, h('div', { class: 'ps-sh' }, h('h2', {}, 'Installed')), ...listPage(mine, 'Nothing installed yet. Browse the store to get apps.'))];
+  }
+  function detailPage(e) {
+    const hu = hueOf(e.name), big = art(e), inst = !!state.installed[e.name], cats = categoriesOf(e);
+    const similar = entries().filter(x => x.name !== e.name && categoriesOf(x).some(c => cats.includes(c)));
+    return [h('div', { class: 'ps-dhead', style: `--h:${hu}` }, big, h('div', { class: 'grow' }, h('h2', {}, shown(e)), h('small', {}, e.source === 'github' ? 'SAMSOFT community · GitHub' : 'Arnold OS Store'), h('small', {}, status(e) || 'Free'))),
+      busy === e.name ? progressNode() : null,
+      h('div', { class: 'ps-actions' }, buttons(e), inst ? h('button', { class: 'btn text', onclick: async () => { if (await UI.confirm(`Uninstall ${shown(e)}?`, '', 'Uninstall')) { OS.store.uninstall(e.name); render(); } } }, 'Uninstall') : null),
+      h('div', { class: 'ps-stats' }, h('div', {}, h('b', {}, cats[0]), h('small', {}, 'Category')), h('div', {}, h('b', {}, e.config.version || '1.0'), h('small', {}, 'Version')), h('div', {}, h('b', {}, e.source === 'github' ? 'GitHub' : 'Built in'), h('small', {}, 'Source')), h('div', {}, h('b', {}, (e.config.permissions || []).length), h('small', {}, 'Permissions'))),
+      h('section', { class: 'ps-sec' }, h('div', { class: 'ps-sh' }, h('h2', {}, 'About this app')), h('p', { class: 'ps-about' }, e.description)),
+      (e.config.permissions || []).length ? h('section', { class: 'ps-sec' }, h('div', { class: 'ps-sh' }, h('h2', {}, 'This app can')), list((e.config.permissions || []).map(p => row('lock', p, OS.PERMS[p] || p)))) : null,
+      section('You might also like', similar, null)];
   }
   function render() {
-    if (!catalog) { root.replaceChildren(bar('App Store'), h('div', { class: 'empty' }, 'Loading…')); return; }
-    const e = detail && entries().find(x => x.name === detail);
-    if (e) {
-      const big = art(e); big.style.cssText = 'width:84px;height:84px';
-      root.replaceChildren(bar(shown(e), () => { detail = null; render(); }), content(
-        h('div', { class: 'center' }, big),
-        h('p', { class: 'muted', style: 'text-align:center' }, `${e.config.category || 'App'} · version ${e.config.version || '1.0'}`),
-        h('div', { class: 'chips', style: 'justify-content:center' }, categoriesOf(e).map(c => h('button', { class: 'chip', onclick: () => { detail = null; cat = c; render(); } }, c))),
-        busy === e.name ? progressNode() : null,
-        h('div', { class: 'center' }, buttons(e), state.installed[e.name] ? h('button', { class: 'btn text', onclick: async () => { if (await UI.confirm(`Uninstall ${e.name}?`, '', 'Uninstall')) { OS.store.uninstall(e.name); render(); } } }, 'Uninstall') : null),
-        h('h2', {}, 'About this app'), h('p', { style: 'padding:0 6px 16px;line-height:1.5' }, e.description),
-        h('h2', {}, 'Permissions'), list((e.config.permissions || []).map(p => row('lock', p, OS.PERMS[p] || p)))));
-      return;
-    }
-    root.replaceChildren(bar('App Store', null, iconBtn('folder', 'Install an app folder from this device', () => guard(async () => {
+    if (!catalog) { root.replaceChildren(bar('App Store'), h('div', { class: 'ps-body' }, h('div', { class: 'ps-skel big' }), ...[1, 2, 3, 4].map(() => h('div', { class: 'ps-skel' })))); return; }
+    const v = view(), searching = query.trim().length > 0;
+    const key = searching ? 'q' : JSON.stringify(v) + sort;
+    const keep = scrollMem.key === key ? scrollMem.top : 0;
+    const e = v.t === 'app' && entries().find(x => x.name === v.name);
+    let body, title = 'App Store';
+    if (searching) { const hits = searchHits(); body = [h('p', { class: 'muted', style: 'padding:0 6px' }, `${hits.length} result${hits.length === 1 ? '' : 's'} for “${query.trim()}”`), hits.length ? h('div', { class: 'ps-list' }, hits.map(rowFor)) : h('div', { class: 'empty' }, 'No apps match. Try another word.')]; }
+    else if (v.t === 'app') { if (!e) { nav.pop(); return render(); } title = shown(e); body = detailPage(e); }
+    else if (v.t === 'cat') { title = v.cat; body = listPage(entries().filter(x => categoriesOf(x).includes(v.cat))); }
+    else if (v.t === 'list') { title = v.title; body = listPage(entries().filter(x => v.ids.includes(x.name))); }
+    else if (v.id === 'games') body = homePage(isGame, 'Games');
+    else if (v.id === 'apps') body = homePage(x => !isGame(x), 'Apps');
+    else if (v.id === 'library') body = libraryPage();
+    else body = homePage(() => true, 'All');
+    const showTabs = v.t === 'tab' || searching, onBack = searching ? () => { query = ''; render(); } : nav.length > 1 ? () => { nav.pop(); render(); } : null;
+    const installFolder = iconBtn('folder', 'Install an app folder from this device', () => guard(async () => {
       const picked = await UI.pickFiles('', { folder: true, multiple: true });
       if (!picked.length) return;
       const entry = await OS.store.fromFolder(picked);
       if (OS.apps.has('store:' + entry.name)) throw new Error(entry.name + ' is already installed. Uninstall it first.');
       if (await UI.confirm(`Install “${entry.name}”?`, 'Sideloaded code runs with full access to this web OS. Only install folders you trust.', 'Install')) { await OS.store.install(entry); render(); }
-    }))),
-    h('div', { class: 'storehead' }, OS.online() ? null : h('p', { class: 'muted' }, 'Offline: installing is paused.'),
-      h('div', { class: 'chips' }, h('button', { class: 'btn tonal', disabled: !!updAll, onclick: checkUpdates }, 'Check for updates'),
-        updatable().length ? h('button', { class: 'btn', disabled: !!updAll, onclick: updateAll }, `Update all (${updatable().length})`) : null,
-        updateMsg ? h('small', { class: 'muted' }, updateMsg) : null),
-      updAll ? progressNode() : null,
-      remoteInfo ? h('p', { class: 'muted' }, remoteInfo, ' ', h('button', { class: 'btn text', style: 'padding:2px 6px', onclick: () => loadRemote(true) }, 'Refresh')) : null,
-      h('input', { class: 'search', type: 'search', placeholder: 'Search apps by name or keyword', 'aria-label': 'Search the store', value: query, oninput: e => { query = e.target.value; paint(); } }),
-      h('div', { class: 'chips nowrap' }, ['All', ...(remote.length ? ['GitHub'] : []), ...Object.keys(CATEGORIES), 'Other'].filter(c => c === 'All' || c === cat || c === 'GitHub' || entries().some(x => categoriesOf(x).includes(c))).map(c => h('button', { class: 'chip' + (c === cat ? ' on' : ''), onclick: () => { cat = c; render(); } }, c))),
-      ), content(results));
-    paint();
-  }
-  const results = h('div');
-  function paint() {
-    const found = entries().filter(matches);
-    results.replaceChildren(found.length ? list(found.map(x => row(art(x), shown(x), busy === x.name ? progressNode() : (x.source === 'github' ? 'GitHub · ' : '') + categoriesOf(x).join(' · '), () => { detail = x.name; render(); }, buttons(x)))) : h('div', { class: 'empty' }, 'No apps match'));
+    }));
+    const top = h('div', { class: 'storehead ps-head' }, OS.online() ? null : h('p', { class: 'muted' }, 'Offline: installing is paused.'),
+      v.t === 'app' && !searching ? null : h('input', { class: 'search', type: 'search', placeholder: 'Search apps and games', 'aria-label': 'Search the store', value: query, oninput: ev => { query = ev.target.value; render(); const i = root.querySelector('.ps-head .search'); if (i) { i.focus(); i.setSelectionRange(query.length, query.length); } } }),
+      showTabs ? h('div', { class: 'ps-tabs', role: 'tablist' }, [['home', 'For you'], ['games', 'Games'], ['apps', 'Apps'], ['library', 'My apps' + (updatable().length ? ` (${updatable().length})` : '')]].map(([id, l]) => h('button', { role: 'tab', class: 'ps-tab' + (!searching && v.t === 'tab' && v.id === id ? ' on' : ''), onclick: () => tab(id) }, l))) : null,
+      remoteInfo && v.t === 'tab' && v.id === 'home' && !searching ? h('small', { class: 'muted ps-info' }, remoteInfo, ' ', h('button', { class: 'btn text', style: 'padding:2px 6px', onclick: () => loadRemote(true) }, 'Refresh')) : null);
+    const bodyEl = h('div', { class: 'ps-body' + (lastKey !== key ? ' enter' : '') }, body);
+    root.replaceChildren(bar(searching ? 'Search' : title, onBack, v.t === 'app' && !searching ? null : installFolder), top, bodyEl);
+    bodyEl.scrollTop = keep; lastKey = key;
+    bodyEl.addEventListener('scroll', () => { scrollMem = { key, top: bodyEl.scrollTop }; }, { passive: true });
   }
   ctx.onCleanup(OS.on('apps', () => render()));
   ctx.onCleanup(OS.on('settings', k => { if (k === 'wifi' || k === 'airplane') render(); }));
@@ -1113,7 +1176,7 @@ function appstore(ctx) {
     if (catalog) render();
   }
   OS.store.discover().then(found => { catalog = found; render(); loadRemote(false); });
-  return { back() { if (!detail) return false; detail = null; render(); return true; } };
+  return { back() { if (query.trim()) { query = ''; render(); return true; } if (nav.length > 1) { nav.pop(); render(); return true; } return false; } };
 }
 
 OS.kit = { bar, content, list, row, bytes, download, confirmDelete, readAsDataURL };

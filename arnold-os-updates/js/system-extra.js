@@ -377,7 +377,7 @@ function fingerprint() {
   return hv + ':' + st.length + ':' + Object.values(FS.usage()).reduce((a, b) => a + b, 0);
 }
 async function saveSnapshot(force) {
-  if (!OS.host.updates || snapBusy || !SNAP.checked) return false;
+  if (OS.resetting || !OS.host.updates || snapBusy || !SNAP.checked) return false;
   const fp = fingerprint();
   if (!force && fp === lastFp) return false;
   snapBusy = true;

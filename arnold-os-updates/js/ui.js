@@ -817,7 +817,7 @@ function renderLock(message) {
     lockEl.replaceChildren(
       icon('lock'), h('div', { class: 'time' }, fmtTime(now).replace(/\s?[AP]M/i, '')), h('div', {}, fmtDate(now)),
       ...state.notifications.slice(0, 3).map(n => h('div', { class: 'notif' }, icon(OS.apps.get(n.appId)?.glyph || 'info'), h('div', { class: 'grow' }, h('b', {}, n.title), h('div', {}, state.lock ? 'Unlock to view' : n.text)))),
-      h('button', { class: 'hint', onclick: swipeUnlock }, icon('up'), 'Swipe up to unlock'));
+      h('button', { class: 'hint', onclick: swipeUnlock }, icon('up'), 'Swipe up to unlock'), h('div', { class: 'brand' }, `SAMSOFT Arnold OS ${OS.build.version}`));
     return;
   }
   const back = h('button', { class: 'hint', onclick: () => { authShown = false; renderLock(); } }, 'Cancel');
@@ -978,12 +978,16 @@ addEventListener('keydown', e => {
 OS.on('window', () => { device.classList.toggle('in-app', !!OS.current); if (!OS.current) renderWidgets(); });
 OS.on('apps', () => { renderHome(); renderDrawer(); });
 OS.on('notifications', () => { if (OS.ready && !device.querySelector('.ghost')) renderHome(); renderStatus(); if (isOpen(shade)) renderShade(); if (isLocked() && !authShown) renderLock(); });
+function hideHeads(el) { if (!el.isConnected || el.classList.contains('gone')) return; el.classList.add('gone'); setTimeout(() => el.remove(), 260); }
 OS.on('headsup', n => {
   if (isLocked() || isOpen(shade)) return;
-  const el = notifCard(n, () => { el.remove(); OS.launch(n.appId); });
+  const el = notifCard(n, () => { hideHeads(el); OS.launch(n.appId); });
+  el.dataset.nid = n.id; el.querySelector('.ib')?.addEventListener('click', () => hideHeads(el));
   $('headsup').replaceChildren(el);
-  setTimeout(() => el.remove(), 4000);
+  let t = setTimeout(() => hideHeads(el), 5000);
+  el.addEventListener('pointerenter', () => clearTimeout(t)); el.addEventListener('pointerleave', () => { t = setTimeout(() => hideHeads(el), 2500); });
 });
+OS.on('notifications', () => { document.querySelectorAll('#headsup .notif').forEach(el => { if (!state.notifications.some(n => String(n.id) === el.dataset.nid)) hideHeads(el); }); });
 OS.on('settings', key => {
   if (key === 'wallpaper') applyWallpaper();
   if (key === 'dark' || key === 'accent') applyTheme();

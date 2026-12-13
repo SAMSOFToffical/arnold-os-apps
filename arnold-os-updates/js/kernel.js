@@ -1,6 +1,6 @@
 /* kernel.js - storage, virtual file system, permissions, notifications, audio, app manager */
 'use strict';
-const OS = window.OS = { build: { name: 'Arnold OS', version: '1.3', api: 31, number: 'ARNOLD.261213.002', kernel: '5.10.web', patch: 'December 2026' } };
+const OS = window.OS = { build: { name: 'Arnold OS', maker: 'SAMSOFT', version: '1.4', api: 31, number: 'ARNOLD.SAMSOFT', kernel: '5.10.web', patch: 'December 2026' } };
 const ROOT = '/storage/emulated/0';
 OS.ROOT = ROOT;
 
@@ -225,10 +225,17 @@ OS.restoreBackup = async b => {
   location.reload();
 };
 OS.factoryReset = async () => {
-  OS.resetting = true;
-  await FS.wipe();
-  LS.keys().filter(k => k.startsWith('a12')).forEach(LS.del);
-  location.reload();
+  OS.resetting = true;   /* stops every save and backup from writing the old data back */
+  const cover = document.createElement('div');
+  cover.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;color:#fff;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;font:600 18px system-ui;animation:fade .3s';
+  cover.innerHTML = '<div>Erasing everything…</div><small style="opacity:.6;font-weight:400">Arnold OS will restart</small>';
+  document.body.append(cover);
+  try { await fetch('/api/factory-reset', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Arnold': '1' }, body: '{}' }); } catch (e) { /* no server copy to erase */ }
+  try { await FS.wipe(); } catch (e) { /* wiped below by deleting the database */ }
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('a12')) localStorage.removeItem(k); } catch (e) { /* ignore */ }
+  try { if (indexedDB.databases) for (const d of await indexedDB.databases()) if (d.name && d.name.startsWith('a12')) indexedDB.deleteDatabase(d.name); } catch (e) { /* ignore */ }
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) { /* ignore */ }
+  setTimeout(() => location.reload(), 700);
 };
 
 /* ---------- audio (all sound goes through the system volume) ---------- */
@@ -271,6 +278,12 @@ OS.host.call = async (path, body) => {
 if (location.protocol !== 'file:') fetch('/api/status').then(r => r.ok && r.json()).then(d => {
   if (!d) return;
   OS.host.updates = !!d.updates; OS.host.term = !!d.term;
+  if (d.version) {   /* the release name comes from the VERSION file, the last number counts installed updates, the id changes with every update */
+    const v = d.version, b = OS.build;
+    b.version = (v.base || b.version.split('.').slice(0, 2).join('.')) + '.' + (v.build || 0);
+    if (v.rev) b.number = 'ARNOLD.' + v.rev.toUpperCase();
+    b.updatedAt = v.at ? v.at * 1000 : 0;
+  }
   if (d.system) OS.host.system = true;
   OS.host.known = true;
   OS.emit('settings', 'host');

@@ -357,6 +357,49 @@ def remote_listing(force=False):
     return out
 
 
+VERSION_FILE = os.path.join(ROOT, ".arnold-version.json")
+
+
+def version_info():
+    """Release name from the VERSION file, plus a build counter and revision id that change with every installed update."""
+    info = {"base": "", "build": 0, "rev": "", "at": 0}
+    try:
+        with open(os.path.join(ROOT, "VERSION")) as f:
+            info["base"] = f.read().strip()[:20]
+    except OSError:
+        pass
+    try:
+        with open(VERSION_FILE) as f:
+            d = json.load(f)
+        info.update(build=int(d.get("build", 0)), rev=str(d.get("rev", ""))[:12], at=int(d.get("at", 0)))
+    except (OSError, ValueError):
+        pass
+    return info
+
+
+def bump_version(state):
+    info = version_info()
+    rev = hashlib.sha1(json.dumps(sorted(state.items())).encode()).hexdigest()[:7]
+    with open(VERSION_FILE, "w") as f:
+        json.dump({"build": info["build"] + 1, "rev": rev, "at": int(time.time())}, f)
+
+
+def factory_reset_server():
+    """Delete the saved backup copies and mirrored files, so the next start really is a fresh system."""
+    removed = []
+    with SNAP_LOCK:
+        for d in SNAP_DIRS:
+            if os.path.isdir(d):
+                shutil.rmtree(d, ignore_errors=True)
+                removed.append(d)
+    for extra in (os.path.join(HOME, "Arnold-files"), os.path.join(HOME, "Arnold-files.new"), os.path.join(HOME, "Arnold-files.old")):
+        if os.path.isdir(extra):
+            shutil.rmtree(extra, ignore_errors=True)
+            removed.append(extra)
+    run(["sync"])
+    return removed
+
+
 def load_state():
     try:
         with open(STATE_FILE) as f:
@@ -462,6 +505,10 @@ def install_updates():
                     script_out += "%s: %s\n%s\n" % (name, "ok" if ok else "FAILED", out[-1500:])
         with open(STATE_FILE, "w") as fh:
             json.dump(state, fh)
+        try:
+            bump_version(state)
+        except OSError:
+            pass
         # keep only the newest backup, so old versions do not pile up
         root_b = os.path.join(ROOT, ".update-backup")
         if os.path.isdir(root_b):
@@ -799,7 +846,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
         if path == "/api/status":
-            return self.reply(200, {"system": self.local_only(), "updates": self.trusted(), "term": self.local_only() and os.name == "posix"})
+            return self.reply(200, {"system": self.local_only(), "updates": self.trusted(), "term": self.local_only() and os.name == "posix", "version": version_info()})
         if not path.startswith("/api/"):
             return super().do_GET()
         q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
@@ -871,6 +918,8 @@ class Handler(SimpleHTTPRequestHandler):
             saved = len(snap_write(raw))
             threading.Thread(target=mirror_files, args=(data,), daemon=True).start()
             return self.reply(200, {"ok": True, "saved": saved, "size": len(raw)})
+        if path == "/api/factory-reset":
+            return self.reply(200, {"ok": True, "removed": factory_reset_server()})
         if path == "/api/update/install":
             try:
                 result = install_updates()

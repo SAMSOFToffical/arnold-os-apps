@@ -60,3 +60,18 @@ input[type=range]{transition:filter .2s}
 .app-window .scroll,.app-window .content,#drawer .scroll{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
 /* people who prefer less motion get instant changes */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+#headsup .notif{transition:transform .26s var(--ease),opacity .22s}
+#headsup .notif.gone{transform:translateY(-70px);opacity:0;pointer-events:none}
+.ps-dhead h2,.ps-feat b,.ps-cat{color:#fff}
+
+/* SAMSOFT boot splash and branding */
+#boot{flex-direction:column;gap:34px;animation:bootfade .5s 1.5s forwards}
+#boot .brand{display:flex;flex-direction:column;align-items:center;gap:6px;animation:brandin .9s var(--ease) both}
+#boot .brand b{font:800 2.6em/1 system-ui,sans-serif;letter-spacing:.32em;margin-right:-.32em;color:#fff;text-shadow:0 0 30px #7c9cff88}
+#boot .brand span{font:300 1.05em system-ui,sans-serif;letter-spacing:.5em;margin-right:-.5em;color:#aab4d8;text-transform:uppercase}
+#boot .dotsrow{display:flex;gap:12px}
+@keyframes brandin{from{opacity:0;transform:translateY(14px) scale(.96);letter-spacing:.6em}}
+#lock .brand{margin-top:6px;font-size:.78em;letter-spacing:.14em;opacity:.7;text-transform:uppercase}
+.about-hero{display:flex;flex-direction:column;align-items:center;gap:4px;padding:26px 10px 18px;text-align:center}
+.about-hero b{font:800 1.9em/1.1 system-ui;letter-spacing:.3em;margin-right:-.3em;color:var(--primary)}
+.about-hero span{font-size:1.15em;font-weight:500}.about-hero small{color:var(--muted)}
