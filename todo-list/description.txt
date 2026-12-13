@@ -1,0 +1,1 @@
+Add, check off and remove tasks. Your list is saved in the browser automatically.

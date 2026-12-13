@@ -1,0 +1,16 @@
+{
+  "id": "password-generator",
+  "name": "Password Generator",
+  "version": "1.0.0",
+  "category": "Security",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#64748b",
+  "offline": true,
+  "tags": [
+    "password",
+    "generator",
+    "security"
+  ]
+}

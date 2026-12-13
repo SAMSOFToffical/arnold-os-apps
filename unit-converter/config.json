@@ -1,0 +1,16 @@
+{
+  "id": "unit-converter",
+  "name": "Unit Converter",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#8b5cf6",
+  "offline": true,
+  "tags": [
+    "unit",
+    "converter",
+    "utilities"
+  ]
+}

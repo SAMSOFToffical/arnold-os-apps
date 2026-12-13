@@ -1,0 +1,1 @@
+Roll one to six dice with 4 to 100 sides and keep a history of recent rolls.

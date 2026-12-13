@@ -1,0 +1,16 @@
+{
+  "id": "tip-splitter",
+  "name": "Tip Splitter",
+  "version": "1.0.0",
+  "category": "Finance",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#84cc16",
+  "offline": true,
+  "tags": [
+    "tip",
+    "splitter",
+    "finance"
+  ]
+}

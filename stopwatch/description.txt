@@ -1,0 +1,1 @@
+A precise stopwatch with start, stop, lap recording and reset.

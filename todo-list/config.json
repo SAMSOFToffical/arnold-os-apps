@@ -1,0 +1,17 @@
+{
+  "id": "todo-list",
+  "name": "To-Do List",
+  "version": "1.0.0",
+  "category": "Productivity",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#16a34a",
+  "offline": true,
+  "tags": [
+    "to",
+    "do",
+    "list",
+    "productivity"
+  ]
+}

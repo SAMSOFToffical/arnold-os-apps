@@ -1,0 +1,15 @@
+{
+  "id": "calculator",
+  "name": "Calculator",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#f59e0b",
+  "offline": true,
+  "tags": [
+    "calculator",
+    "utilities"
+  ]
+}

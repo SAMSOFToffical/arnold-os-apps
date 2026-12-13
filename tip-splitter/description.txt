@@ -1,0 +1,1 @@
+Work out the tip, total and each person's share of a bill with a simple slider.

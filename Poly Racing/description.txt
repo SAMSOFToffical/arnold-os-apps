@@ -1,0 +1,1 @@
+Poly Racing: a low-poly 3D racing game. 3 laps, 5 rivals, drifting and nitro. Arrow keys or WASD, Shift for nitro; touch controls too.

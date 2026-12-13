@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drawing Pad</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#ecfeff;font-family:system-ui,sans-serif;gap:14px;padding:16px;box-sizing:border-box}
+h1{margin:0;color:#155e75;font-size:24px}
+.toolbar{display:flex;gap:12px;align-items:center;background:#fff;padding:10px 14px;border-radius:12px;box-shadow:0 4px 12px #0001;flex-wrap:wrap;justify-content:center}
+input[type=color]{width:44px;height:36px;border:0;background:none;cursor:pointer}
+input[type=range]{width:120px;accent-color:#0891b2}
+button{padding:8px 14px;border:0;border-radius:8px;background:#0891b2;color:#fff;cursor:pointer;font-size:14px}
+button.active{background:#155e75}
+canvas{background:#fff;border-radius:10px;box-shadow:0 6px 18px #0002;max-width:100%;height:auto;touch-action:none;cursor:crosshair}
+</style>
+</head>
+<body>
+<h1>Drawing Pad</h1>
+<div class="toolbar">
+  <input type="color" id="color" value="#0e7490" title="Colour">
+  <label>Size <input type="range" id="size" min="1" max="40" value="6"></label>
+  <button id="eraser">Eraser</button>
+  <button id="clear">Clear</button>
+  <button id="save">Save PNG</button>
+</div>
+<canvas id="cv" width="800" height="500"></canvas>
+<script>
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const color = document.getElementById('color');
+const size = document.getElementById('size');
+const eraserBtn = document.getElementById('eraser');
+let drawing = false, eraser = false, last = null;
+
+function fillWhite() {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+}
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * cv.width / r.width,
+    y: (e.clientY - r.top) * cv.height / r.height
+  };
+}
+
+cv.addEventListener('pointerdown', e => {
+  drawing = true;
+  last = pos(e);
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (!drawing) return;
+  const p = pos(e);
+  ctx.strokeStyle = eraser ? '#ffffff' : color.value;
+  ctx.lineWidth = +size.value;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(last.x, last.y);
+  ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+  last = p;
+});
+['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, () => drawing = false));
+
+eraserBtn.onclick = () => {
+  eraser = !eraser;
+  eraserBtn.classList.toggle('active', eraser);
+  eraserBtn.textContent = eraser ? 'Pen' : 'Eraser';
+};
+document.getElementById('clear').onclick = fillWhite;
+document.getElementById('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = cv.toDataURL('image/png');
+  a.download = 'drawing.png';
+  a.click();
+};
+fillWhite();
+</script>
+</body>
+</html>

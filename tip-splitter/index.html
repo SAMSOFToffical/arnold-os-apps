@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tip Splitter</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f7fee7;font-family:system-ui,sans-serif}
+.card{background:#fff;padding:28px;border-radius:18px;width:340px;box-shadow:0 10px 30px #0001}
+h1{margin:0 0 12px;color:#3f6212;font-size:24px}
+label{display:block;font-size:13px;color:#6b7280;margin:12px 0 4px}
+input[type=number]{width:100%;padding:10px;font-size:16px;border:1px solid #d9f99d;border-radius:8px;box-sizing:border-box}
+input[type=range]{width:100%;accent-color:#65a30d}
+.line{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0fdf4}
+.line.big{font-size:20px;font-weight:700;color:#3f6212;border:0}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Tip Splitter</h1>
+  <label for="bill">Bill amount ($)</label>
+  <input type="number" id="bill" value="50" min="0" step="0.01">
+  <label>Tip: <span id="tipLabel">15%</span></label>
+  <input type="range" id="tip" min="0" max="40" value="15">
+  <label for="ppl">Number of people</label>
+  <input type="number" id="ppl" value="2" min="1" step="1">
+  <div style="margin-top:18px">
+    <div class="line"><span>Tip</span><span id="tipAmt"></span></div>
+    <div class="line"><span>Total</span><span id="total"></span></div>
+    <div class="line big"><span>Each person</span><span id="per"></span></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const money = n => '$' + n.toFixed(2);
+function calc() {
+  const bill = +$('bill').value || 0;
+  const tip = +$('tip').value;
+  const people = Math.max(1, Math.floor(+$('ppl').value) || 1);
+  const tipAmt = bill * tip / 100;
+  const total = bill + tipAmt;
+  $('tipLabel').textContent = tip + '%';
+  $('tipAmt').textContent = money(tipAmt);
+  $('total').textContent = money(total);
+  $('per').textContent = money(total / people);
+}
+['bill', 'tip', 'ppl'].forEach(id => $(id).addEventListener('input', calc));
+calc();
+</script>
+</body>
+</html>

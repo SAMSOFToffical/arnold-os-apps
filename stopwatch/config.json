@@ -1,0 +1,15 @@
+{
+  "id": "stopwatch",
+  "name": "Stopwatch",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#0ea5e9",
+  "offline": true,
+  "tags": [
+    "stopwatch",
+    "utilities"
+  ]
+}

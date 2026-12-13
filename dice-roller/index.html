@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dice Roller</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#431407;font-family:system-ui,sans-serif;color:#ffedd5}
+.card{width:360px;text-align:center}
+h1{margin:0 0 16px;font-size:24px}
+select{padding:8px;font-size:15px;border-radius:8px;border:0;margin:0 4px}
+#dice{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;min-height:90px;margin:24px 0}
+.die{width:70px;height:70px;background:#fff7ed;color:#7c2d12;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;box-shadow:0 4px 0 #9a3412}
+#dice.roll .die{animation:shake .5s}
+@keyframes shake{0%,100%{transform:rotate(0)}25%{transform:rotate(-15deg)}75%{transform:rotate(15deg)}}
+#total{font-size:34px;font-weight:700;min-height:42px}
+button{padding:12px 28px;border:0;border-radius:10px;background:#f97316;color:#fff;font-size:17px;cursor:pointer;margin-top:12px}
+#hist{margin-top:20px;font-size:14px;color:#fdba74;text-align:left}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Dice Roller</h1>
+  <div>
+    <label>Dice: <select id="count"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+    <label>Sides: <select id="sides"><option>4</option><option>6</option><option selected>20</option><option>8</option><option>10</option><option>12</option><option>100</option></select></label>
+  </div>
+  <div id="dice"></div>
+  <div id="total"></div>
+  <button id="roll">Roll</button>
+  <div id="hist"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const history = [];
+function roll() {
+  const n = +$('count').value, s = +$('sides').value;
+  const res = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * s));
+  const total = res.reduce((a, b) => a + b, 0);
+  $('dice').classList.remove('roll');
+  void $('dice').offsetWidth; // restart animation
+  $('dice').classList.add('roll');
+  $('dice').innerHTML = res.map(v => `<div class="die">${v}</div>`).join('');
+  $('total').textContent = `Total: ${total}`;
+  history.unshift(`${n}d${s} → [${res.join(', ')}] = ${total}`);
+  history.length = Math.min(history.length, 8);
+  $('hist').innerHTML = '<strong>History</strong><br>' + history.join('<br>');
+}
+$('roll').onclick = roll;
+document.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); roll(); } });
+roll();
+</script>
+</body>
+</html>

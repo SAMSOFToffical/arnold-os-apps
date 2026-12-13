@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>To-Do List</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#f0fdf4;font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:40px 16px}
+.card{background:#fff;width:100%;max-width:440px;border-radius:16px;padding:24px;box-shadow:0 8px 24px #0001;align-self:flex-start}
+h1{margin:0 0 16px;color:#166534}
+form{display:flex;gap:8px}
+input[type=text]{flex:1;padding:10px;border:1px solid #bbf7d0;border-radius:8px;font-size:16px}
+button{padding:10px 14px;border:0;border-radius:8px;background:#16a34a;color:#fff;cursor:pointer;font-size:14px}
+ul{list-style:none;padding:0;margin:16px 0}
+li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #ecfdf5}
+li span{flex:1;word-break:break-word}
+li.done span{text-decoration:line-through;color:#9ca3af}
+.del{background:#fee2e2;color:#b91c1c;padding:4px 10px}
+.foot{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#6b7280}
+.foot button{background:none;color:#6b7280;padding:0;text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>To-Do List</h1>
+  <form id="f">
+    <input type="text" id="t" placeholder="What needs doing?" autocomplete="off">
+    <button>Add</button>
+  </form>
+  <ul id="list"></ul>
+  <div class="foot"><span id="count"></span><button id="clear">Clear completed</button></div>
+</div>
+<script>
+let tasks = JSON.parse(localStorage.getItem('todo-tasks') || '[]');
+const list = document.getElementById('list');
+
+function save() {
+  localStorage.setItem('todo-tasks', JSON.stringify(tasks));
+  render();
+}
+
+function render() {
+  list.innerHTML = '';
+  tasks.forEach((t, i) => {
+    const li = document.createElement('li');
+    if (t.done) li.classList.add('done');
+    li.innerHTML = '<input type="checkbox"><span></span><button class="del">✕</button>';
+    li.querySelector('span').textContent = t.text;
+    li.querySelector('input').checked = t.done;
+    li.querySelector('input').onchange = () => { tasks[i].done = !tasks[i].done; save(); };
+    li.querySelector('.del').onclick = () => { tasks.splice(i, 1); save(); };
+    list.appendChild(li);
+  });
+  const left = tasks.filter(t => !t.done).length;
+  document.getElementById('count').textContent = `${left} of ${tasks.length} left`;
+}
+
+document.getElementById('f').onsubmit = e => {
+  e.preventDefault();
+  const input = document.getElementById('t');
+  const v = input.value.trim();
+  if (!v) return;
+  tasks.push({ text: v, done: false });
+  input.value = '';
+  save();
+};
+document.getElementById('clear').onclick = () => { tasks = tasks.filter(t => !t.done); save(); };
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit Converter</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f5f3ff;font-family:system-ui,sans-serif}
+.card{background:#fff;padding:28px;border-radius:18px;width:360px;box-shadow:0 10px 30px #0001}
+h1{margin:0 0 18px;color:#5b21b6;font-size:24px}
+label{display:block;font-size:13px;color:#6b7280;margin:12px 0 4px}
+input,select{width:100%;padding:10px;font-size:16px;border:1px solid #ddd6fe;border-radius:8px;box-sizing:border-box}
+.row{display:flex;gap:10px;align-items:flex-end}
+.row>div{flex:1}
+.swap{background:#ede9fe;border:0;border-radius:8px;padding:10px 12px;cursor:pointer;font-size:18px}
+#result{margin-top:20px;font-size:28px;font-weight:700;color:#5b21b6;word-break:break-all;text-align:center}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Unit Converter</h1>
+  <label>Category</label>
+  <select id="cat"></select>
+  <label>Value</label>
+  <input type="number" id="val" value="1" step="any">
+  <div class="row">
+    <div><label>From</label><select id="from"></select></div>
+    <button class="swap" id="swap" title="Swap units">⇄</button>
+    <div><label>To</label><select id="to"></select></div>
+  </div>
+  <div id="result"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+// Linear units: factor to base unit. Temperature handled separately.
+const cats = {
+  Length: { m: 1, km: 1000, cm: 0.01, mm: 0.001, mi: 1609.344, yd: 0.9144, ft: 0.3048, in: 0.0254 },
+  Weight: { kg: 1, g: 0.001, mg: 0.000001, lb: 0.45359237, oz: 0.028349523 },
+  Temperature: { C: 1, F: 1, K: 1 }
+};
+const toBase = (cat, v, u) => cat === 'Temperature'
+  ? ({ C: v, F: (v - 32) * 5 / 9, K: v - 273.15 })[u]
+  : v * cats[cat][u];
+const fromBase = (cat, v, u) => cat === 'Temperature'
+  ? ({ C: v, F: v * 9 / 5 + 32, K: v + 273.15 })[u]
+  : v / cats[cat][u];
+
+function fill(sel, items) {
+  sel.innerHTML = '';
+  Object.keys(items).forEach(k => sel.add(new Option(k, k)));
+}
+function setCat() {
+  const c = $('cat').value;
+  fill($('from'), cats[c]);
+  fill($('to'), cats[c]);
+  $('to').selectedIndex = 1;
+  calc();
+}
+function calc() {
+  const c = $('cat').value, v = parseFloat($('val').value);
+  if (isNaN(v)) { $('result').textContent = '—'; return; }
+  const out = fromBase(c, toBase(c, v, $('from').value), $('to').value);
+  const rounded = Math.abs(out) >= 1e6 || (Math.abs(out) < 1e-4 && out !== 0)
+    ? out.toExponential(4)
+    : parseFloat(out.toFixed(6));
+  $('result').textContent = `${rounded} ${$('to').value}`;
+}
+
+fill($('cat'), cats);
+$('cat').onchange = setCat;
+['val', 'from', 'to'].forEach(id => $(id).addEventListener('input', calc));
+$('from').onchange = $('to').onchange = calc;
+$('swap').onclick = () => {
+  const f = $('from').value;
+  $('from').value = $('to').value;
+  $('to').value = f;
+  calc();
+};
+setCat();
+</script>
+</body>
+</html>

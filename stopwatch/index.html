@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stopwatch</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c4a6e;font-family:system-ui,sans-serif;color:#e0f2fe}
+.card{width:340px;text-align:center}
+#display{font-size:56px;font-variant-numeric:tabular-nums;margin:20px 0}
+.ctrl{display:flex;gap:10px;justify-content:center}
+button{padding:12px 22px;border:0;border-radius:10px;background:#0ea5e9;color:#fff;font-size:16px;cursor:pointer}
+button.alt{background:#334155}
+ul{list-style:none;padding:0;margin:20px 0;max-height:240px;overflow:auto;font-variant-numeric:tabular-nums}
+li{padding:6px 0;border-bottom:1px solid #075985;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="display">00:00:00</div>
+  <div class="ctrl">
+    <button id="toggle">Start</button>
+    <button id="lap" class="alt">Lap</button>
+    <button id="reset" class="alt">Reset</button>
+  </div>
+  <ul id="laps"></ul>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let base = 0, startedAt = 0, running = false, loop = null, laps = [];
+
+function now() {
+  return base + (running ? Date.now() - startedAt : 0);
+}
+function fmt(ms) {
+  const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60, c = Math.floor(ms / 10) % 100;
+  return [m, s, c].map(n => String(n).padStart(2, '0')).join(':');
+}
+function draw() { $('display').textContent = fmt(now()); }
+
+$('toggle').onclick = () => {
+  if (running) {
+    base = now();
+    running = false;
+    clearInterval(loop);
+    $('toggle').textContent = 'Start';
+  } else {
+    startedAt = Date.now();
+    running = true;
+    loop = setInterval(draw, 30);
+    $('toggle').textContent = 'Stop';
+  }
+  draw();
+};
+
+$('lap').onclick = () => {
+  if (!running) return;
+  laps.unshift(now());
+  const li = document.createElement('li');
+  li.innerHTML = `<span>Lap ${laps.length}</span><span>${fmt(laps[0])}</span>`;
+  $('laps').prepend(li);
+};
+
+$('reset').onclick = () => {
+  running = false;
+  clearInterval(loop);
+  base = 0;
+  laps = [];
+  $('laps').innerHTML = '';
+  $('toggle').textContent = 'Start';
+  draw();
+};
+draw();
+</script>
+</body>
+</html>

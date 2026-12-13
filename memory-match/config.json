@@ -1,0 +1,16 @@
+{
+  "id": "memory-match",
+  "name": "Memory Match",
+  "version": "1.0.0",
+  "category": "Games",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#d946ef",
+  "offline": true,
+  "tags": [
+    "memory",
+    "match",
+    "games"
+  ]
+}

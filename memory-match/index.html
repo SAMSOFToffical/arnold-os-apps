@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory Match</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf5ff;font-family:system-ui,sans-serif}
+.card{text-align:center}
+h1{color:#86198f;margin:0 0 8px}
+#info{color:#6b21a8;margin-bottom:14px;min-height:22px}
+.board{display:grid;grid-template-columns:repeat(4,80px);gap:10px}
+.tile{width:80px;height:80px;border:0;border-radius:12px;background:#a855f7;cursor:pointer;font-size:36px;padding:0}
+.tile span{visibility:hidden}
+.tile.open span,.tile.done span{visibility:visible}
+.tile.open{background:#fff;box-shadow:0 2px 8px #0002}
+.tile.done{background:#e9d5ff}
+button.reset{margin-top:18px;padding:10px 22px;border:0;border-radius:10px;background:#86198f;color:#fff;font-size:15px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Memory Match</h1>
+  <div id="info">Find all 8 pairs</div>
+  <div class="board" id="board"></div>
+  <button class="reset" id="reset">New game</button>
+</div>
+<script>
+const EMOJI = ['🍎','🍌','🍇','🍓','🍒','🥝','🍉','🍍'];
+const board = document.getElementById('board');
+const info = document.getElementById('info');
+let open = [], lock = false, moves = 0, matched = 0;
+
+function newGame() {
+  board.innerHTML = '';
+  open = []; lock = false; moves = 0; matched = 0;
+  const deck = [...EMOJI, ...EMOJI].sort(() => Math.random() - 0.5);
+  deck.forEach(e => {
+    const t = document.createElement('button');
+    t.className = 'tile';
+    t.dataset.e = e;
+    t.innerHTML = `<span>${e}</span>`;
+    t.onclick = () => flip(t);
+    board.appendChild(t);
+  });
+  info.textContent = 'Find all 8 pairs';
+}
+
+function flip(t) {
+  if (lock || t.classList.contains('open') || t.classList.contains('done')) return;
+  t.classList.add('open');
+  open.push(t);
+  if (open.length < 2) return;
+
+  moves++;
+  lock = true;
+  const [a, b] = open;
+  if (a.dataset.e === b.dataset.e) {
+    a.classList.replace('open', 'done');
+    b.classList.replace('open', 'done');
+    matched += 2;
+    open = [];
+    lock = false;
+    if (matched === 16) info.textContent = `You won in ${moves} moves!`;
+    else info.textContent = `Moves: ${moves}`;
+  } else {
+    info.textContent = `Moves: ${moves}`;
+    setTimeout(() => {
+      a.classList.remove('open');
+      b.classList.remove('open');
+      open = [];
+      lock = false;
+    }, 800);
+  }
+}
+
+document.getElementById('reset').onclick = newGame;
+newGame();
+</script>
+</body>
+</html>

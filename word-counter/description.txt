@@ -1,0 +1,1 @@
+Count words, characters, sentences and paragraphs, estimate reading time and see top words.

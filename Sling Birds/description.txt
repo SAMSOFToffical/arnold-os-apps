@@ -1,0 +1,1 @@
+Sling Birds: a simple Angry Birds style game. Drag to aim, let go to launch, tap for special powers, and pop all the pigs in 8 levels.

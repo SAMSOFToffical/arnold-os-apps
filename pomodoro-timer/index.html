@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomodoro Timer</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fef2f2;font-family:system-ui,sans-serif}
+.card{background:#fff;padding:32px;border-radius:20px;text-align:center;width:340px;box-shadow:0 10px 30px #0001}
+.modes{display:flex;gap:6px;justify-content:center;margin-bottom:20px}
+.modes button{background:#fee2e2;color:#991b1b}
+.modes button.active{background:#dc2626;color:#fff}
+button{padding:10px 18px;border:0;border-radius:10px;background:#dc2626;color:#fff;font-size:15px;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+#time{font-size:76px;font-weight:700;color:#7f1d1d;font-variant-numeric:tabular-nums;margin:10px 0}
+.ctrl{display:flex;gap:10px;justify-content:center}
+.ctrl button:last-child{background:#6b7280}
+p{color:#6b7280}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="modes">
+    <button data-m="25">Focus</button>
+    <button data-m="5">Short break</button>
+    <button data-m="15">Long break</button>
+  </div>
+  <div id="time">25:00</div>
+  <div class="ctrl">
+    <button id="start">Start</button>
+    <button id="reset">Reset</button>
+  </div>
+  <p id="sessions">Completed sessions: 0</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let total = 25 * 60, left = total, timer = null, sessions = 0;
+
+function fmt(s) {
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+function show() {
+  $('time').textContent = fmt(left);
+  document.title = fmt(left) + ' · Pomodoro';
+}
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  $('start').textContent = 'Start';
+}
+function setMode(min) {
+  stop();
+  total = min * 60;
+  left = total;
+  show();
+  document.querySelectorAll('.modes button').forEach(b => b.classList.toggle('active', +b.dataset.m === min));
+}
+function beep() {
+  try {
+    const c = new AudioContext();
+    const o = c.createOscillator();
+    o.connect(c.destination);
+    o.start();
+    o.stop(c.currentTime + 0.4);
+  } catch (e) {}
+}
+function tick() {
+  left--;
+  show();
+  if (left <= 0) {
+    stop();
+    beep();
+    if (total === 25 * 60) {
+      sessions++;
+      $('sessions').textContent = 'Completed sessions: ' + sessions;
+    }
+    setTimeout(() => alert("Time's up!"), 50);
+    left = total;
+    show();
+  }
+}
+
+$('start').onclick = () => {
+  if (timer) stop();
+  else {
+    timer = setInterval(tick, 1000);
+    $('start').textContent = 'Pause';
+  }
+};
+$('reset').onclick = () => setMode(total / 60);
+document.querySelectorAll('.modes button').forEach(b => b.onclick = () => setMode(+b.dataset.m));
+setMode(25);
+</script>
+</body>
+</html>

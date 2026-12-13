@@ -1,0 +1,16 @@
+{
+  "id": "quiz-game",
+  "name": "Quiz Game",
+  "version": "1.0.0",
+  "category": "Games",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#2563eb",
+  "offline": true,
+  "tags": [
+    "quiz",
+    "game",
+    "games"
+  ]
+}

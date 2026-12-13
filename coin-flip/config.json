@@ -1,0 +1,16 @@
+{
+  "id": "coin-flip",
+  "name": "Coin Flip",
+  "version": "1.0.0",
+  "category": "Games",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#eab308",
+  "offline": true,
+  "tags": [
+    "coin",
+    "flip",
+    "games"
+  ]
+}

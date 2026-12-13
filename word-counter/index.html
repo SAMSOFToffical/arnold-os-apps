@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word Counter</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f0fdfa;font-family:system-ui,sans-serif;padding:16px;box-sizing:border-box}
+.card{background:#fff;padding:24px;border-radius:18px;width:100%;max-width:560px;box-shadow:0 10px 30px #0001}
+h1{margin:0 0 14px;color:#115e59;font-size:24px}
+textarea{width:100%;height:200px;padding:12px;font-size:15px;border:1px solid #99f6e4;border-radius:10px;box-sizing:border-box;resize:vertical;font-family:inherit}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.stat{background:#f0fdfa;border-radius:10px;padding:12px;text-align:center}
+.stat b{display:block;font-size:24px;color:#0f766e}
+.stat span{font-size:12px;color:#6b7280}
+h2{font-size:15px;color:#115e59;margin:18px 0 6px}
+#top{font-size:14px;color:#374151}
+#top span{display:inline-block;background:#ccfbf1;border-radius:999px;padding:3px 10px;margin:2px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Word Counter</h1>
+  <textarea id="text" placeholder="Start typing or paste your text here…"></textarea>
+  <div class="stats">
+    <div class="stat"><b id="words">0</b><span>Words</span></div>
+    <div class="stat"><b id="chars">0</b><span>Characters</span></div>
+    <div class="stat"><b id="nospace">0</b><span>No spaces</span></div>
+    <div class="stat"><b id="sentences">0</b><span>Sentences</span></div>
+    <div class="stat"><b id="paras">0</b><span>Paragraphs</span></div>
+    <div class="stat"><b id="read">0</b><span>Min read</span></div>
+  </div>
+  <h2>Most used words (4+ letters)</h2>
+  <div id="top"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+function update() {
+  const t = $('text').value;
+  const trimmed = t.trim();
+  const words = trimmed ? trimmed.split(/\s+/) : [];
+  $('words').textContent = words.length;
+  $('chars').textContent = t.length;
+  $('nospace').textContent = t.replace(/\s/g, '').length;
+  $('sentences').textContent = trimmed ? (trimmed.match(/[^.!?]+[.!?]+/g) || [trimmed]).length : 0;
+  $('paras').textContent = trimmed ? trimmed.split(/\n\s*\n/).length : 0;
+  $('read').textContent = words.length ? Math.max(1, Math.round(words.length / 200)) : 0;
+
+  const freq = {};
+  (t.toLowerCase().match(/[a-z']{4,}/g) || []).forEach(w => freq[w] = (freq[w] || 0) + 1);
+  const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  $('top').innerHTML = top.map(([w, n]) => `<span>${w} (${n})</span>`).join('') || 'No words yet';
+}
+$('text').addEventListener('input', update);
+update();
+</script>
+</body>
+</html>

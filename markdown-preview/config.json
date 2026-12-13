@@ -1,0 +1,16 @@
+{
+  "id": "markdown-preview",
+  "name": "Markdown Preview",
+  "version": "1.0.0",
+  "category": "Writing",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#475569",
+  "offline": true,
+  "tags": [
+    "markdown",
+    "preview",
+    "writing"
+  ]
+}

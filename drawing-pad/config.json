@@ -1,0 +1,16 @@
+{
+  "id": "drawing-pad",
+  "name": "Drawing Pad",
+  "version": "1.0.0",
+  "category": "Creative",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#06b6d4",
+  "offline": true,
+  "tags": [
+    "drawing",
+    "pad",
+    "creative"
+  ]
+}

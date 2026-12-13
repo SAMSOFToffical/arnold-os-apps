@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz Game</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#eff6ff;font-family:system-ui,sans-serif}
+.card{background:#fff;padding:28px;border-radius:18px;width:360px;box-shadow:0 10px 30px #0001}
+.top{display:flex;justify-content:space-between;font-size:14px;color:#64748b;margin-bottom:12px}
+#q{font-size:19px;font-weight:600;color:#1e3a8a;min-height:56px;margin-bottom:14px}
+.opt{display:block;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;border:2px solid #dbeafe;border-radius:10px;background:#fff;font-size:15px;cursor:pointer}
+.opt:hover:not(:disabled){border-color:#60a5fa}
+.opt.right{background:#dcfce7;border-color:#22c55e}
+.opt.wrong{background:#fee2e2;border-color:#ef4444}
+.opt:disabled{cursor:default}
+#next{margin-top:10px;width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer;visibility:hidden}
+#result{text-align:center}
+#result h2{color:#1e3a8a;margin:10px 0}
+.restart{margin-top:12px;padding:12px 22px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:15px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="game">
+    <div class="top"><span id="num"></span><span id="score"></span></div>
+    <div id="q"></div>
+    <div id="opts"></div>
+    <button id="next">Next</button>
+  </div>
+  <div id="result" hidden>
+    <h2 id="final"></h2>
+    <button class="restart" id="restart">Play again</button>
+  </div>
+</div>
+<script>
+const QUESTIONS = [
+  { q: 'What is the capital of Australia?', o: ['Sydney', 'Canberra', 'Melbourne', 'Perth'], a: 1 },
+  { q: 'Which planet is the largest in our solar system?', o: ['Earth', 'Jupiter', 'Saturn', 'Neptune'], a: 1 },
+  { q: 'What is the chemical symbol for gold?', o: ['Ag', 'Go', 'Gd', 'Au'], a: 3 },
+  { q: 'How many sides does a hexagon have?', o: ['5', '6', '7', '8'], a: 1 },
+  { q: 'Who wrote "Romeo and Juliet"?', o: ['Dickens', 'Shakespeare', 'Austen', 'Twain'], a: 1 },
+  { q: 'What is 5 in binary?', o: ['101', '110', '100', '111'], a: 0 }
+];
+const $ = id => document.getElementById(id);
+let idx = 0, score = 0, answered = false;
+
+function show() {
+  answered = false;
+  const item = QUESTIONS[idx];
+  $('num').textContent = `Question ${idx + 1} / ${QUESTIONS.length}`;
+  $('score').textContent = `Score: ${score}`;
+  $('q').textContent = item.q;
+  $('opts').innerHTML = '';
+  item.o.forEach((text, i) => {
+    const b = document.createElement('button');
+    b.className = 'opt';
+    b.textContent = text;
+    b.onclick = () => pick(i, b);
+    $('opts').appendChild(b);
+  });
+  $('next').style.visibility = 'hidden';
+  $('next').textContent = idx === QUESTIONS.length - 1 ? 'See results' : 'Next';
+}
+
+function pick(i, btn) {
+  if (answered) return;
+  answered = true;
+  const correct = QUESTIONS[idx].a;
+  const buttons = [...$('opts').children];
+  buttons[correct].classList.add('right');
+  if (i === correct) score++;
+  else btn.classList.add('wrong');
+  buttons.forEach(b => b.disabled = true);
+  $('score').textContent = `Score: ${score}`;
+  $('next').style.visibility = 'visible';
+}
+
+$('next').onclick = () => {
+  idx++;
+  if (idx < QUESTIONS.length) show();
+  else {
+    $('game').hidden = true;
+    $('result').hidden = false;
+    const pct = Math.round(score / QUESTIONS.length * 100);
+    $('final').textContent = `You scored ${score} / ${QUESTIONS.length} (${pct}%)`;
+  }
+};
+
+$('restart').onclick = () => {
+  idx = 0; score = 0;
+  $('game').hidden = false;
+  $('result').hidden = true;
+  show();
+};
+show();
+</script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Password Generator</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f1f5f9;font-family:system-ui,sans-serif}
+.card{background:#fff;padding:28px;border-radius:18px;width:360px;box-shadow:0 10px 30px #0001}
+h1{margin:0 0 16px;color:#1e293b;font-size:24px}
+#pw{font-family:ui-monospace,Consolas,monospace;font-size:17px;background:#0f172a;color:#4ade80;padding:14px;border-radius:10px;word-break:break-all;min-height:24px;text-align:center}
+.bar{height:8px;background:#e2e8f0;border-radius:4px;margin:12px 0 4px;overflow:hidden}
+#fill{height:100%;width:0;transition:width .3s,background .3s}
+#label{font-size:13px;color:#64748b}
+label.opt{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:15px;color:#334155}
+input[type=range]{width:100%;accent-color:#475569}
+.btns{display:flex;gap:10px;margin-top:16px}
+.btns button{flex:1;padding:12px;border:0;border-radius:10px;background:#475569;color:#fff;font-size:15px;cursor:pointer}
+.btns button.alt{background:#e2e8f0;color:#334155}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Password Generator</h1>
+  <div id="pw"></div>
+  <div class="bar"><div id="fill"></div></div>
+  <div id="label"></div>
+  <p style="font-size:14px;color:#64748b;margin:18px 0 4px">Length: <strong id="lenLabel">16</strong></p>
+  <input type="range" id="len" min="8" max="64" value="16">
+  <label class="opt"><input type="checkbox" id="u" checked> Uppercase (A–Z)</label>
+  <label class="opt"><input type="checkbox" id="l" checked> Lowercase (a–z)</label>
+  <label class="opt"><input type="checkbox" id="n" checked> Numbers (0–9)</label>
+  <label class="opt"><input type="checkbox" id="s" checked> Symbols (!@#…)</label>
+  <div class="btns">
+    <button id="regen">Generate</button>
+    <button id="copy" class="alt">Copy</button>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const sets = {
+  u: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  l: 'abcdefghijklmnopqrstuvwxyz',
+  n: '0123456789',
+  s: '!@#$%^&*()-_=+[]{};:,.<>?'
+};
+const rnd = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+
+function generate() {
+  const len = +$('len').value;
+  $('lenLabel').textContent = len;
+  let pool = '';
+  const must = [];
+  for (const k in sets) {
+    if ($(k).checked) { pool += sets[k]; must.push(sets[k]); }
+  }
+  if (!pool) {
+    $('pw').textContent = 'Select at least one option';
+    $('fill').style.width = '0';
+    $('label').textContent = '';
+    return;
+  }
+  const out = must.map(set => set[rnd(set.length)]);
+  while (out.length < len) out.push(pool[rnd(pool.length)]);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = rnd(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  const pw = out.slice(0, Math.max(len, must.length)).join('');
+  $('pw').textContent = pw;
+
+  const bits = pw.length * Math.log2(pool.length);
+  let label, color;
+  if (bits < 40) { label = 'Weak'; color = '#ef4444'; }
+  else if (bits < 60) { label = 'Fair'; color = '#f59e0b'; }
+  else if (bits < 80) { label = 'Good'; color = '#84cc16'; }
+  else { label = 'Strong'; color = '#22c55e'; }
+  $('fill').style.width = Math.min(100, bits / 1.28) + '%';
+  $('fill').style.background = color;
+  $('label').textContent = `Strength: ${label} (~${Math.round(bits)} bits)`;
+}
+
+$('len').oninput = generate;
+document.querySelectorAll('input[type=checkbox]').forEach(c => c.onchange = generate);
+$('regen').onclick = generate;
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('pw').textContent);
+    $('copy').textContent = 'Copied!';
+  } catch (e) {
+    $('copy').textContent = 'Copy failed';
+  }
+  setTimeout(() => $('copy').textContent = 'Copy', 1200);
+};
+generate();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "id": "pomodoro-timer",
+  "name": "Pomodoro Timer",
+  "version": "1.0.0",
+  "category": "Productivity",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#ef4444",
+  "offline": true,
+  "tags": [
+    "pomodoro",
+    "timer",
+    "productivity"
+  ]
+}

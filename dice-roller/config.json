@@ -1,0 +1,16 @@
+{
+  "id": "dice-roller",
+  "name": "Dice Roller",
+  "version": "1.0.0",
+  "category": "Games",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#f97316",
+  "offline": true,
+  "tags": [
+    "dice",
+    "roller",
+    "games"
+  ]
+}

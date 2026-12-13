@@ -1,0 +1,16 @@
+{
+  "id": "random-picker",
+  "name": "Random Picker",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "description": "description.txt",
+  "color": "#059669",
+  "offline": true,
+  "tags": [
+    "random",
+    "picker",
+    "utilities"
+  ]
+}
