@@ -1,1 +1,0 @@
-Slide and merge tiles to reach 2048. Swipe or use the arrow keys.

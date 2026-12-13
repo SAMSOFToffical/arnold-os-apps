@@ -1,1 +1,0 @@
-A neon arcade shooter. Drag or use the arrow keys to steer; your ship fires automatically. Survive the waves, grab power-ups, beat the boss every fifth wave and climb your local high score table.
