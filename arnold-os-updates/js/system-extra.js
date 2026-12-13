@@ -203,6 +203,7 @@ async function installUpdate() {
     clearInterval(poll);
   } catch (e) { clearInterval(poll); U.status = 'error'; U.error = e.message; OS.emit('settings', 'update'); return toast('Update failed: ' + e.message); }
   U.status = 'restarting'; OS.emit('settings', 'update');
+  if (reply.script) await UI.modal(close => h('div', { class: 'dialog' }, h('h3', {}, 'Update finished'), h('pre', { style: 'max-height:260px;overflow:auto;white-space:pre-wrap;font:11px/1.4 ui-monospace,monospace;user-select:text' }, reply.script), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => close(true) }, 'OK'))));
   if (/REBOOT_RECOMMENDED/.test(reply.script || '') && await UI.confirm('Restart the computer?', 'The update is installed. Saving your data finishes after one restart.', 'Restart')) {
     OS.flush(); await OS.host.call('/api/power', { action: 'reboot' }).catch(() => {}); return;
   }
@@ -527,6 +528,7 @@ function savingPage(env) {
       : 'This USB stick is running from memory, so apps, settings and updates are lost when you shut down. Tap “Set up saving”, then restart once.'),
     h('div', { class: 'center' },
       P && P.live && !good ? h('button', { class: 'btn', onclick: async () => { await setupSaving(); env.render(); } }, P.created ? 'Finish setup' : 'Set up saving') : null,
+      P && P.live && !good && P.option === false ? h('p', { class: 'muted' }, 'This ISO was built without the saving boot option. Build and flash the newest ISO.') : null,
       P && P.live && P.created && !good ? h('button', { class: 'btn tonal', onclick: restartNow }, 'Restart now') : null,
       h('button', { class: 'btn tonal', onclick: async () => { const ok = await saveSnapshot(true); toast(ok ? 'Backup copy saved' : 'Could not save a backup copy'); loadPersist().then(() => env.render()); } }, 'Save a backup copy now')),
     h('h2', {}, 'Backup copy'),

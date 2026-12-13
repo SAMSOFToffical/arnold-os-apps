@@ -239,33 +239,40 @@ def snap_newest():
 
 def persist_status():
     live = os.path.ismount("/run/live/medium")
-    full = os.path.isdir("/run/live/persistence")
+    try:
+        active = os.path.isdir("/run/live/persistence") and bool(os.listdir("/run/live/persistence"))
+    except OSError:
+        active = False
     store = os.path.ismount("/run/arnold-data")
     bound = os.path.ismount(HOME)
-    how = "full" if full else ("image" if os.path.isfile("/run/live/medium/arnold-data.img") else "partition") if (store and bound) else "none"
-    created = bool(run(["blkid", "-L", "arnold-data"])[1]) or os.path.isfile("/run/live/medium/arnold-data.img")
+    how = "full" if active else ("partition" if (store and bound) else "none")
+    cmdline = read_file("/proc/cmdline")
+    created = bool(run(["blkid", "-L", "persistence"])[1]) or bool(run(["blkid", "-L", "arnold-data"])[1])
     snap = snap_newest()
-    log = read_file("/var/log/arnold-data.log").splitlines()[-12:]
-    return {"live": live, "persistent": (not live) or full or (store and bound), "how": how, "created": created,
-            "snapshot": {"at": snap[0], "path": snap[1], "size": os.path.getsize(snap[1])} if snap else None, "log": "\n".join(log)}
+    report = []
+    report.append("boot option persistence: " + ("yes" if " persistence" in " " + cmdline else "NO"))
+    report.append("persistence active now: " + ("yes" if active else "no") + "; partition exists: " + ("yes" if created else "no"))
+    report.append(run(["lsblk", "-o", "NAME,SIZE,FSTYPE,LABEL,MOUNTPOINT"])[1][:900])
+    for log in ("/var/log/arnold-persist.log", "/var/log/arnold-data.log"):
+        tail = read_file(log).splitlines()[-8:]
+        if tail:
+            report.append("-- " + log + " --\n" + "\n".join(tail))
+    return {"live": live, "persistent": (not live) or active or (store and bound), "how": how, "created": created,
+            "option": " persistence" in " " + cmdline,
+            "snapshot": {"at": snap[0], "path": snap[1], "size": os.path.getsize(snap[1])} if snap else None, "log": "\n".join(report)}
 
 
 def persist_setup():
-    if " persistence" in " " + read_file("/proc/cmdline") and os.path.isfile("/usr/local/sbin/arnold-persist-setup"):
-        run(["sudo", "-n", "systemctl", "start", "--no-block", "arnold-persist.service"], 20)
-        return True, "Creating storage. The computer restarts by itself once when it is ready."
-    script = os.path.join(ROOT, "system", "arnold-data-setup")
+    script = os.path.join(ROOT, "system", "arnold-persist-fix")
     if not os.path.isfile(script):
-        return False, "system/arnold-data-setup is missing. Install the latest system update first."
-    ok, out = run(["sudo", "-n", "install", "-m", "0755", script, "/usr/local/sbin/arnold-data-setup"])
+        return False, "system/arnold-persist-fix is missing. Install the latest system update first."
+    ok, out = run(["sudo", "-n", "install", "-m", "0755", script, "/usr/local/sbin/arnold-persist-fix"])
     if not ok:
         return False, "Could not use sudo: " + out
-    run(["sudo", "-n", "/usr/local/sbin/arnold-data-setup", "install"], 60)
-    run(["sudo", "-n", "/usr/local/sbin/arnold-data-setup", "create"], 600)
-    st = persist_status()
-    if st["created"]:
-        return True, "Storage is ready. Restart to start using it."
-    return False, "Could not create storage on the stick. " + st["log"][-300:]
+    ok, out = run(["sudo", "-n", "/usr/local/sbin/arnold-persist-fix"], 300)
+    if "REBOOT_RECOMMENDED" in out or "ACTIVE" in out:
+        return True, out.replace("REBOOT_RECOMMENDED", "").strip()[-400:]
+    return False, out.strip()[-500:] or "Could not set up saving."
 
 
 # ---------------------------------------------------------------- GitHub OTA updates

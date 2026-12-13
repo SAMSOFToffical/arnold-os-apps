@@ -1,0 +1,65 @@
+#!/bin/bash
+# Arnold OS: create or repair the "persistence" partition that the live system uses to keep everything.
+# Run as root. Prints a short report; prints REBOOT_RECOMMENDED when a restart is needed.
+M=/run/live/medium
+say() { echo "$@"; }
+say "== Arnold persistence check $(date)"
+HAVE_OPT=no; grep -qw persistence /proc/cmdline && HAVE_OPT=yes
+say "boot option 'persistence': $HAVE_OPT"
+if [ -d /run/live/persistence ] && [ -n "$(ls -A /run/live/persistence 2>/dev/null)" ]; then
+  say "Persistence is ACTIVE ($(ls /run/live/persistence | tr '\n' ' '))"; exit 0
+fi
+if [ -z "${ARNOLD_TEST:-}" ]; then
+  mountpoint -q "$M" || { say "Not running from a live medium: nothing to do."; exit 0; }
+  [ "$HAVE_OPT" = yes ] || { say "This ISO was built without the 'persistence' boot option, so saving cannot be switched on by an update. Build and flash a new ISO."; exit 3; }
+fi
+
+fail() { say "FAILED: $*"; say "-- disks --"; lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT 2>/dev/null | head -20; exit 2; }
+
+write_conf() {   # $1 = device
+  local T; T=$(mktemp -d)
+  mount "$1" "$T" || return 1
+  grep -qs '^/ union' "$T/persistence.conf" || echo "/ union" > "$T/persistence.conf"
+  sync; umount "$T"; rmdir "$T"
+}
+
+PART=$(blkid -L persistence 2>/dev/null)
+if [ -n "$PART" ]; then
+  say "A partition labelled persistence exists ($PART) but is not in use this boot."
+  write_conf "$PART" && say "persistence.conf checked." || say "Could not mount $PART"
+  say "Restart once: it will be used from the next start."
+  echo REBOOT_RECOMMENDED; exit 0
+fi
+
+if [ -n "${ARNOLD_TEST:-}" ]; then DISK=$ARNOLD_DISK
+else
+  SRC=$(findmnt -n -o SOURCE "$M")
+  DISK=/dev/$(lsblk -no pkname "$SRC" 2>/dev/null | head -n1)
+  [ -b "$DISK" ] || fail "could not find the disk that holds $SRC"
+  [ "$(lsblk -dno TYPE "$DISK")" = disk ] || fail "$DISK is not a whole disk"
+fi
+say "disk: $DISK"
+TABLE=$(parted -s -m "$DISK" print 2>/dev/null | sed -n 2p | cut -d: -f6)
+say "partition table: ${TABLE:-unknown}"
+[ "$TABLE" = gpt ] && sgdisk -e "$DISK" >/dev/null 2>&1
+FREE=$(parted -s -m "$DISK" unit MB print free 2>/dev/null | awk -F: '$5 ~ /^free;?$/{s=$2;sz=$4} END{print s":"sz}')
+START=${FREE%%:*}; SIZE=${FREE##*:}; SIZE=${SIZE%MB}
+say "largest free space at the end: start=${START:-none} size=${SIZE:-0} MB"
+{ [ -n "$START" ] && [ "${SIZE%.*}" -ge 512 ] 2>/dev/null; } || fail "less than 512 MB of unused space after the system on $DISK"
+BEFORE=$(lsblk -lno NAME "$DISK" 2>/dev/null | wc -l)
+parted -s "$DISK" mkpart persistence ext4 "$START" 100% || fail "parted could not add a partition"
+
+if [ -n "${ARNOLD_TEST:-}" ]; then
+  B=$(parted -s -m "$DISK" unit B print | awk -F: '$6=="persistence"{gsub("B","",$2);print $2}')
+  mke2fs -q -F -t ext4 -L persistence -E offset="$B" "$DISK" 200M && say "TEST: partition + filesystem created at byte $B" ; exit 0
+fi
+partx -a "$DISK" 2>/dev/null || partprobe "$DISK" 2>/dev/null
+udevadm settle 2>/dev/null; sleep 2
+PART=$(lsblk -lnpo NAME "$DISK" | tail -n1)
+[ "$(lsblk -lno NAME "$DISK" | wc -l)" -gt "$BEFORE" ] || fail "the new partition did not show up (the kernel could not re-read the table)"
+mkfs.ext4 -q -F -L persistence "$PART" || fail "could not format $PART"
+udevadm settle 2>/dev/null
+write_conf "$PART" || fail "could not write persistence.conf"
+say "Created $PART (ext4, label persistence, '/ union')."
+say "Restart once: everything is saved from the next start."
+echo REBOOT_RECOMMENDED
