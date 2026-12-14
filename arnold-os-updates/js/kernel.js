@@ -224,18 +224,60 @@ OS.restoreBackup = async b => {
   LS.set('a12:rev', String(b.rev || 0));
   location.reload();
 };
-OS.factoryReset = async () => {
-  OS.resetting = true;   /* stops every save and backup from writing the old data back */
+OS.cover = (title, sub) => {
   const cover = document.createElement('div');
   cover.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;color:#fff;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;font:600 18px system-ui;animation:fade .3s';
-  cover.innerHTML = '<div>Erasing everything…</div><small style="opacity:.6;font-weight:400">Arnold OS will restart</small>';
+  cover.innerHTML = `<div>${title}</div><small style="opacity:.6;font-weight:400">${sub || 'Arnold OS will restart'}</small>`;
   document.body.append(cover);
+};
+const forgetWifi = async () => {
+  try { const r = await (await fetch('/api/wifi/saved')).json(); for (const n of r.names || []) await fetch('/api/wifi', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Arnold': '1' }, body: JSON.stringify({ ssid: n, action: 'forget' }) }); } catch (e) { /* no Wi-Fi to forget */ }
+};
+/* Erase everything: the browser copy, the backup copy on this computer, and the mirrored files. */
+OS.factoryReset = async (opts = {}) => {
+  OS.resetting = true;   /* stops every save and backup from writing the old data back */
+  OS.cover('Erasing everything…');
   try { await fetch('/api/factory-reset', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Arnold': '1' }, body: '{}' }); } catch (e) { /* no server copy to erase */ }
+  if (opts.wifi) await forgetWifi();
   try { await FS.wipe(); } catch (e) { /* wiped below by deleting the database */ }
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('a12')) localStorage.removeItem(k); } catch (e) { /* ignore */ }
   try { if (indexedDB.databases) for (const d of await indexedDB.databases()) if (d.name && d.name.startsWith('a12')) indexedDB.deleteDatabase(d.name); } catch (e) { /* ignore */ }
   try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) { /* ignore */ }
   setTimeout(() => location.reload(), 700);
+};
+/* Erase only the chosen parts. sel = { settings, home, apps: [store app names], host: [.desktop files], data, files, wifi } */
+OS.resetParts = async sel => {
+  OS.cover('Resetting the selected items…', 'Your other data stays. Arnold OS will restart');
+  const PROTECT = ['installed', 'perms', 'appData', 'notifications', 'pages', 'dock', 'widgets', 'folders', 'hostApps', 'trash', 'seeded', 'home'];
+  try {
+    for (const name of sel.apps || []) OS.store.uninstall(name);
+    for (const file of sel.host || []) OS.removeHostApp ? OS.removeHostApp(file) : (state.hostApps = (state.hostApps || []).filter(a => a.file !== file));
+    if (sel.settings) {
+      for (const k of Object.keys(state)) if (!PROTECT.includes(k)) { if (k in DEFAULTS) state[k] = JSON.parse(JSON.stringify(DEFAULTS[k])); else delete state[k]; }
+      state.notifications = [];
+    }
+    if (sel.home) {
+      const keep = id => OS.apps.has(id);
+      state.pages = [[...DEFAULTS.home, 'browser'], []]; state.dock = [...DEFAULTS.dock]; delete state.folders;
+      state.widgets = [{ id: 'w-clock', type: 'clock', size: 'small', page: 0 }, { id: 'w-weather', type: 'weather', size: 'small', page: 0 }];
+      for (const id of OS.apps.keys()) if (id.startsWith('host:') && !state.pages.flat().includes(id) && (state.hostApps || []).some(a => 'host:' + a.file === id)) state.pages[0].push(id);
+    }
+    if (sel.data) {
+      for (const id of Object.keys(state.appData)) if (!id.startsWith('store:') || !state.installed[id.slice(6)]) delete state.appData[id];
+      for (const id of Object.keys(state.perms)) if (!id.startsWith('store:')) delete state.perms[id];
+      for (const k of LS.keys()) if (k.startsWith('a12html:') && !Object.keys(state.installed).some(n => k.startsWith(`a12html:${n}:`))) LS.del(k);
+    }
+    if (sel.files) {
+      for (const n of FS.list(ROOT)) await FS.remove(n.path);
+      for (const n of FS.list('/data/trash')) await FS.remove(n.path);
+      state.trash = [];
+      for (const d of ['DCIM/Camera', 'Pictures', 'Downloads', 'Documents', 'Music']) await FS.mkdir(`${ROOT}/${d}`);
+    }
+    if (sel.wifi) await forgetWifi();
+    OS.flush();
+    if (OS.snapshotNow) await Promise.race([OS.snapshotNow(), new Promise(r => setTimeout(r, 6000))]);   /* make the backup copy match, so a restart cannot bring the old data back */
+  } catch (e) { console.error(e); }
+  setTimeout(() => location.reload(), 600);
 };
 
 /* ---------- audio (all sound goes through the system volume) ---------- */
@@ -493,6 +535,8 @@ OS.store = {
   /* HTML apps may save with localStorage keys that start with "a12html:<folder name>:" */
   clearHtmlData(name) { LS.keys().filter(k => k.startsWith(`a12html:${name}:`)).forEach(LS.del); },
   uninstall(name) {
+    /* callers sometimes pass the title shown on screen instead of the folder name the app is stored under */
+    if (!state.installed[name]) name = Object.keys(state.installed).find(k => k === name || state.installed[k].title === name || 'store:' + k === name) || name;
     const id = 'store:' + name;
     OS.kill(id);
     this.clearHtmlData(name);

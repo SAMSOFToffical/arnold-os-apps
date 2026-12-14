@@ -1,0 +1,22 @@
+#!/bin/bash
+# Arnold OS: stop browser shortcuts (new tab, close window, switch tab...) so you always stay inside the OS.
+# They are blocked in the window manager, so the browser never receives them. Safe to run again.
+CFG="$HOME/.config/openbox"; mkdir -p "$CFG"
+RC="$CFG/rc.xml"
+[ -f "$RC" ] || cp /etc/xdg/openbox/rc.xml "$RC" 2>/dev/null || { echo "no openbox config found"; exit 0; }
+python3 - "$RC" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r'\s*<!-- ARNOLD-LOCK -->.*?<!-- /ARNOLD-LOCK -->', '', s, flags=re.S)
+keys = ["C-t", "C-n", "C-S-t", "C-S-n", "C-w", "C-S-w", "C-F4", "C-Tab", "C-S-Tab", "C-Prior", "C-Next", "C-S-q",
+        "C-S-a", "C-S-Delete", "C-S-i", "C-S-j", "C-S-c", "F11", "A-F4", "A-Left", "A-Right", "A-Home"]
+block = "\n  <!-- ARNOLD-LOCK -->\n" + "".join('  <keybind key="%s"><action name="Execute"><command>true</command></action></keybind>\n' % k for k in keys) + "  <!-- /ARNOLD-LOCK -->\n"
+if "</keyboard>" in s:
+    s = s.replace("</keyboard>", block + "</keyboard>", 1)
+else:
+    s = s.replace("</openbox_config>", "<keyboard>" + block + "</keyboard>\n</openbox_config>", 1)
+open(p, "w").write(s)
+print("locked", len(keys), "shortcuts")
+PY
+DISPLAY="${DISPLAY:-:0}" openbox --reconfigure >/dev/null 2>&1 || true

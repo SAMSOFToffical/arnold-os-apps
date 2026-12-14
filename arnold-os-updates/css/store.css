@@ -48,3 +48,10 @@
 .ps-skel{height:70px;border-radius:20px;margin:10px 0;background:linear-gradient(90deg,#8881,#8883,#8881);background-size:200% 100%;animation:shimmer 1.2s linear infinite}.ps-skel.big{height:170px;border-radius:28px}
 @keyframes shimmer{to{background-position:-200% 0}}
 @media(max-width:520px){.ps-stats{grid-template-columns:repeat(2,1fr)}.ps-feat>.art{width:70px;height:70px}}
+
+/* factory reset dialog */
+.resetbox{display:flex;flex-direction:column;gap:6px;max-height:min(78vh,640px);overflow-y:auto;min-width:min(86vw,420px)}
+.rbox{display:flex;gap:12px;align-items:center;padding:10px 6px;border-radius:14px;cursor:pointer}.rbox:hover{background:#8881}.rbox.dis{opacity:.45;pointer-events:none}
+.rbox .grow{display:flex;flex-direction:column;gap:2px;min-width:0}.rbox small{color:var(--muted)}
+.rbox input,.rsub input{width:20px;height:20px;accent-color:var(--primary);flex:none}
+.rsub{display:flex;flex-direction:column;gap:2px;margin:0 0 6px 40px;padding:6px 10px;border-radius:12px;background:#8881}.rsub label{display:flex;gap:10px;align-items:center;padding:6px 2px}

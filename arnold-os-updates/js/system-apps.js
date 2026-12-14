@@ -9,6 +9,52 @@ const bytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + '
 const bar = (title, onBack, ...actions) => h('div', { class: 'bar' }, onBack ? iconBtn('back', 'Back', onBack) : null, h('h1', {}, title), actions);
 const content = (...kids) => h('div', { class: 'content' }, kids);
 const list = (...rows) => h('div', { class: 'list' }, rows);
+/* Factory reset: tick what to erase. Everything is ticked at first. */
+function resetDialog() {
+  const stateApps = () => Object.keys(OS.state.installed).map(n => ({ id: n, name: OS.state.installed[n].title || n }));
+  const hostApps = () => (OS.state.hostApps || []).map(a => ({ id: a.file, name: a.name }));
+  const ITEMS = [
+    ['settings', 'Settings and appearance', 'Theme, wallpaper, lock screen, sounds, shortcuts'],
+    ['home', 'Home screen layout', 'Pages, dock and widgets go back to the default'],
+    ['apps', 'Store apps', 'Apps installed from the App Store, with their data'],
+    ['host', 'Computer apps on Home', 'TLauncher, Ollama and similar. Only the Home shortcuts go; the programs stay on this computer'],
+    ['data', 'App data', 'Notes, alarms and other built-in app data'],
+    ['files', 'My files', 'Photos, downloads, documents and the recycle bin'],
+    OS.host.system ? ['wifi', 'Saved Wi-Fi networks', 'You will need to type the passwords again'] : null
+  ].filter(Boolean);
+  const PRESETS = { all: ['Everything', ['settings', 'home', 'apps', 'host', 'data', 'files']], os: ['OS apps', ['apps']], files: ['All files', ['files']], host: ['Computer apps', ['host']] };
+  const on = new Set(PRESETS.all[1]), appOff = new Set(), hostOff = new Set(), open = new Set();
+  return UI.modal(close => {
+    const body = h('div', { class: 'resetbox' });
+    const sizeOf = k => k === 'apps' ? stateApps().filter(a => !appOff.has(a.id)).length : k === 'host' ? hostApps().filter(a => !hostOff.has(a.id)).length : null;
+    const paint = () => {
+      const kids = [h('h3', {}, 'Factory reset'), h('p', {}, 'Choose what to erase. Anything you leave unticked stays exactly as it is.'),
+        h('div', { class: 'chips nowrap' }, Object.entries(PRESETS).map(([k, [l, set]]) => h('button', { class: 'chip' + (set.length === on.size && set.every(x => on.has(x)) ? ' on' : ''), onclick: () => { on.clear(); set.forEach(x => on.add(x)); appOff.clear(); hostOff.clear(); paint(); } }, l)))];
+      for (const [k, title, sub] of ITEMS) {
+        const list = k === 'apps' ? stateApps() : k === 'host' ? hostApps() : null, n = list ? list.length : null;
+        kids.push(h('label', { class: 'rbox' + (list && !n ? ' dis' : '') }, h('input', { type: 'checkbox', checked: on.has(k) && !(list && !n), disabled: !!(list && !n), onchange: e => { e.target.checked ? on.add(k) : on.delete(k); paint(); } }),
+          h('div', { class: 'grow' }, h('b', {}, title + (list ? ` (${n})` : '')), h('small', {}, list && !n ? 'None installed' : sub)),
+          list && n && on.has(k) ? h('button', { class: 'btn text', onclick: e => { e.preventDefault(); open.has(k) ? open.delete(k) : open.add(k); paint(); } }, open.has(k) ? 'Hide' : 'Choose') : null));
+        if (list && n && on.has(k) && open.has(k)) kids.push(h('div', { class: 'rsub' }, list.map(a => { const off = k === 'apps' ? appOff : hostOff;
+          return h('label', {}, h('input', { type: 'checkbox', checked: !off.has(a.id), onchange: e => { e.target.checked ? off.delete(a.id) : off.add(a.id); paint(); } }), a.name); })));
+      }
+      const count = [...on].filter(k => (sizeOf(k) == null || sizeOf(k) > 0)).length;
+      kids.push(h('div', { class: 'actions' }, h('button', { class: 'btn text', onclick: () => close(false) }, 'Cancel'),
+        h('button', { class: 'btn danger', disabled: !count, onclick: async () => {
+          const sel = { settings: on.has('settings'), home: on.has('home'), data: on.has('data'), files: on.has('files'), wifi: on.has('wifi'),
+            apps: on.has('apps') ? stateApps().filter(a => !appOff.has(a.id)).map(a => a.id) : [], host: on.has('host') ? hostApps().filter(a => !hostOff.has(a.id)).map(a => a.id) : [] };
+          const everything = sel.settings && sel.home && sel.data && sel.files && !appOff.size && !hostOff.size && on.has('apps') && on.has('host');
+          const what = everything ? 'Everything will be permanently erased.' : [sel.settings && 'settings', sel.home && 'home layout', sel.apps.length && sel.apps.length + ' store app(s)', sel.host.length && sel.host.length + ' computer app shortcut(s)', sel.data && 'app data', sel.files && 'all your files', sel.wifi && 'saved Wi-Fi'].filter(Boolean).join(', ') + ' will be permanently erased.';
+          if (!(await UI.confirm(everything ? 'Erase everything?' : 'Erase the selected items?', what, 'Erase'))) return;
+          close(true);
+          if (everything) await OS.factoryReset({ wifi: sel.wifi }); else await OS.resetParts(sel);
+        } }, count ? `Erase ${count} item${count === 1 ? '' : 's'}` : 'Nothing selected')));
+      body.replaceChildren(...kids);
+    };
+    paint();
+    return body;
+  });
+}
 function row(glyph, title, sub, onclick, trailing) {
   const lead = typeof glyph === 'string' ? icon(glyph) : glyph;
   const body = h('span', { class: 'grow' }, title, sub ? h('small', {}, sub) : null);
@@ -166,7 +212,7 @@ function settings(ctx) {
             if (await UI.confirm('Replace everything with this backup?', 'A backup can contain apps that run code. Only restore files you made or trust.', 'Restore')) await OS.restoreBackup(data);
           }))),
         list(row('trash', 'Clear cache', 'Thumbnails (rebuilt when needed)', async () => { await FS.remove('/data/cache'); toast('Cache cleared'); render(); }),
-          row('power', 'Factory reset', 'Erase all files, apps and settings', async () => { if (await UI.confirm('Erase everything?', 'All files, installed apps and settings will be permanently deleted.', 'Erase all')) await OS.factoryReset(); }))]];
+          row('power', 'Factory reset', 'Choose what to erase: everything, apps, files or settings', () => resetDialog()))]];
     },
     apps: () => ['Apps', [list([...OS.apps.values()].sort((a, b) => a.name.localeCompare(b.name)).map(a =>
       row(UI.appArt(a.id), a.name, (a.system ? 'System app' : 'Installed from store') + (OS.tasks.some(t => t.id === a.id) ? ' · running' : ''), () => go('app', a.id))))]],

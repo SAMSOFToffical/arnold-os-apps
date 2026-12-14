@@ -393,6 +393,8 @@ async function saveSnapshot(force) {
   } catch (e) { SNAP.ok = false; return false; }
   finally { snapBusy = false; }
 }
+OS.snapshotNow = () => saveSnapshot(true);
+OS.removeHostApp = file => removeHostApp(file);
 OS.beforePower = () => Promise.race([(async () => { OS.flush(); await saveSnapshot(true); })(), sleep(8000)]);
 onHost(async () => {
   if (!OS.host.updates) return;
@@ -663,3 +665,13 @@ if (virtual) {
   }, true);
   OS.on('window', () => { if (!OS.current) return; });
 })();
+
+/* ---------- stay inside the OS: no browser menus or tab shortcuts ---------- */
+(fn => { if (OS.host.known) setTimeout(fn, 0); else { const off = OS.on('settings', k => { if (k === 'host') { off(); fn(); } }); } })(() => {
+  if (!OS.host.system) return;
+  document.addEventListener('contextmenu', e => { if (!e.target.closest || !e.target.closest('input,textarea,[contenteditable="true"]')) e.preventDefault(); });
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+    if ((ctrl && ['t', 'n', 'w', 'tab', 'pageup', 'pagedown'].includes(k) && !(k === 'w' && e.target.closest && e.target.closest('.term'))) || (ctrl && e.shiftKey && ['t', 'n', 'w', 'q', 'i', 'j', 'c'].includes(k)) || k === 'f11' || (e.altKey && ['arrowleft', 'arrowright', 'home'].includes(k))) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+});

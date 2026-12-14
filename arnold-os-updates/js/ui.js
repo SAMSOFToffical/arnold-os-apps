@@ -529,7 +529,7 @@ function appMenu(id) {
     at > 0 && ['Move to previous page', 'back', () => moveToPage(id, at - 1)],
     onHome ? ['Remove from Home', 'x', () => removeFromHome(id)]
       : ['Add to Home', 'plus', () => { addToHome(id); UI.toast('Added to Home'); }],
-    !app.system && ['Uninstall', 'trash', async () => { if (await UI.confirm(`Uninstall ${app.name}?`, 'Its saved data will be removed. Files it exported stay.', 'Uninstall')) { OS.store.uninstall(app.name); UI.toast(app.name + ' uninstalled'); } }]
+    !app.system && ['Uninstall', 'trash', async () => { if (await UI.confirm(`Uninstall ${app.name}?`, 'Its saved data will be removed. Files it exported stay.', 'Uninstall')) { OS.store.uninstall(app.key || app.name); UI.toast(app.name + ' uninstalled'); } }]
   ]);
 }
 function drop(id, x, y) {
